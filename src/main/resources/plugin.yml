@@ -1,0 +1,65 @@
+name: SpecialGameplay
+version: '1.0'
+main: top.mcocet.specialGameplay.SpecialGameplay
+api-version: '1.21'
+authors: [ MCOCET ]
+description: 添加特殊玩法
+website: https://home.mcocet.top/
+folia-supported: true
+
+commands:
+  specialgameplay:
+    description: SpecialGameplay 主命令
+    usage: |
+      /<command> reload - 重新加载配置
+      /<command> status - 查看玩法状态
+      /<command> toggle <玩法名> - 切换玩法
+      /<command> st - 获取替死图腾
+      /<command> gap - 获取君临天下金苹果
+      /<command> bindEffect <效果> [等级] - 绑定药水效果
+      /<command> bindEffect clear|list - 清除/查看绑定效果
+      /<command> potionpaper <效果> [等级] - 获得一张药水纸
+      /<command> head [玩家名] - 获取玩家头颅（管理员）
+    aliases: [sg, sgp]
+
+  head:
+    description: 获取自己的头颅
+    usage: /<command>
+    aliases: [skull, gethead]
+
+permissions:
+  specialgameplay.head:
+    description: 允许获取自己的头颅
+    default: true
+
+  specialgameplay.admin:
+    description: 管理员权限，允许使用所有管理命令
+    default: op
+    children:
+      specialgameplay.reload: true
+      specialgameplay.status: true
+      specialgameplay.toggle: true
+
+  specialgameplay.reload:
+    description: 允许重新加载配置
+    default: op
+
+  specialgameplay.status:
+    description: 允许查看玩法状态
+    default: op
+
+  specialgameplay.toggle:
+    description: 允许切换玩法
+    default: op
+
+  substitutetotem.get:
+    description: 允许获取替死图腾
+    default: op
+
+  emperorapple.get:
+    description: 允许获取君临天下金苹果
+    default: op
+
+  bigeffect.bind:
+    description: 允许绑定药水效果到物品
+    default: op

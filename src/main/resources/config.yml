@@ -1,0 +1,151 @@
+# SpecialGameplay 配置文件
+
+gameplay:
+  # 火焰弹发射玩法
+  fireball:
+    enabled: true
+    # 发射速度
+    speed: 2.0
+    # 爆炸伤害
+    damage: 5.0
+    # 冷却时间 (ticks)
+    cooldown: 20
+    # 每次发射消耗的火焰弹数量
+    consume-amount: 1
+    # 发射时是否播放音效
+    play-sound: true
+    # 发射时是否生成火焰粒子
+    show-particles: true
+    # 创造模式玩家发射时不消耗火焰弹
+    creative-infinite: true
+    # 冷却中是否静默（false 时会提示剩余冷却）
+    silent-cooldown: true
+    # 是否取消原版右键使用事件
+    cancel-event: false
+
+  # 骑乘玩法
+  ride:
+    enabled: true
+    # 移动速度
+    speed: 0.2
+    # 跳跃力度
+    jumpStrength: 0.5
+    # 冷却时间 (ticks)
+    cooldown: 60
+    # 是否使用蹲下键下马
+    sneakToDismount: true
+    # 骑手在被骑者头上的高度偏移（方块）
+    height-offset: 1.2
+    # 下马时传送的位置偏移（Y 和 Z 方向）
+    dismount-offset-y: 0.5
+    dismount-offset-z: 1.0
+    # 玩家受伤时是否强制下马
+    dismount-on-damage: true
+    # 下马后是否恢复飞行状态
+    restore-flight: true
+    # 是否禁止骑乘正在下蹲的目标
+    disallow-sneaking-target: true
+    # 骑乘/下马时是否播放音效
+    play-sound: true
+
+  # 替死图腾玩法
+  substitute_totem:
+    enabled: true
+    # 是否启用合成表功能
+    # 当设为 true 时，玩家可以通过合成台合成替死图腾。
+    # 当设为 false 时，只能通过指令获取替死图腾（/specialgameplay st，权限 substitutetotem.get）。
+    enable-crafting-recipe: true
+    # 是否启用攻击者普通不死图腾保护功能
+    # 当设为 true 时，如果攻击者持有普通不死图腾（非替死图腾），
+    # 在被替死图腾反噬时会触发普通图腾复活，避免死亡。
+    # 当设为 false 时，攻击者无论是否持有普通图腾都会被反噬死亡。
+    attacker-totem-protection: true
+    # 替死图腾独立的物品使用次数限制
+    # 当设为 true 时，替死图腾最多使用 max-uses 次。
+    # 当设为 false 时，替死图腾无限使用（不建议在允许复制物品的服务器上禁用）。
+    enable-use-limit: false
+    # 替死图腾最大使用次数
+    max-uses: 27
+    # 替死图腾触发后反噬攻击者的延迟（ticks）
+    retaliation-delay: 1
+    # 怪物攻击时是否也会被替死反噬（false 时仅玩家攻击触发）
+    retaliate-monsters: true
+    # 替死图腾的 Lore 是否显示剩余使用次数（需要启用使用次数限制）
+    show-remaining-uses: false
+
+  # 君临天下金苹果玩法（独立开关，不受替死图腾影响）
+  emperor_apple:
+    enabled: true
+    # 获取方式：/specialgameplay gap（权限 emperorapple.get）
+    # 食用效果：生命恢复V(30秒)、抗性提升IV(3分钟)、抗火(5分钟)、伤害吸收IV(2分钟)
+    # 君临天下金苹果独立的物品使用次数限制（与替死图腾完全分离）
+    # 当设为 true 时，金苹果最多使用 max-uses 次。
+    # 当设为 false 时，金苹果无限使用。
+    enable-use-limit: false
+    # 君临天下金苹果最大使用次数
+    max-uses: 64
+    # 君临天下金苹果的 Lore 是否显示剩余使用次数（需要启用使用次数限制）
+    show-remaining-uses: false
+
+  # 效果绑定玩法（BigEffect）
+  effect_bind:
+    enabled: true
+    # 绑定命令：/specialgameplay bindEffect <药水效果名称> [等级]（权限 bigeffect.bind）
+    # 清除/查看：/specialgameplay bindEffect clear | /specialgameplay bindEffect list
+    # 药水效果持续时间（ticks）
+    # 1 tick = 0.05 秒，200 ticks = 10 秒
+    effect_duration_ticks: 200
+    # 刷新检查间隔（ticks）
+    # 每多少 ticks 检查一次玩家物品栏
+    # 100 ticks = 5 秒
+    refresh_interval_ticks: 100
+    # 刷新阈值（ticks）
+    # 当效果剩余时间小于此值时进行刷新
+    # 160 ticks = 8 秒
+    refresh_threshold_ticks: 160
+    # 检查范围：true = 检查整个背包，false = 只检查主手物品
+    check-inventory: true
+    # 应用效果时是否显示粒子
+    show-particles: true
+    # 玩家退出时是否清除其身上的绑定效果
+    clear-effects-on-quit: false
+    # 药水纸玩法
+    potion-paper:
+      # 是否允许用纸张 + 任意药水在合成台合成药水纸
+      crafting-enabled: true
+      # 是否允许在铁砧上将药水纸附加到装备/武器/工具上
+      anvil-enabled: true
+      # 药水纸附加失败率（0.0 = 从不失败，1.0 = 总是失败）
+      # 失败时：药水纸被消耗，装备不会获得绑定效果
+      apply-fail-rate: 0.0
+      # 装备掉耐久时绑定效果丢失概率（0.0 = 不丢失，1.0 = 必定丢失）
+      # 只有装备/工具/武器实际损失耐久时才会触发判定
+      durability-loss-rate: 0.0
+
+    # 黑名单药水效果：名单中的效果即使被绑定也不会生效
+    # 可写效果名或完整命名空间，例如: speed / minecraft:speed / bad_omen
+    # 预设禁用：生命恢复(regeneration)、生命提升(health_boost)、瞬间恢复(instant_health)、抗性提升(resistance)
+    blacklist:
+      - bad_omen
+      - trial_omen
+      - raid_omen
+      - regeneration
+      - health_boost
+      - instant_health
+      - resistance
+
+  # 贴贴玩法（两玩家互相靠近且持续靠近一段时间即触发）
+  love:
+    enabled: true
+    # 玩家之间最大距离（格），小于等于该距离即持续生成爱心
+    max-distance: 2.0
+    # 触发检查间隔（ticks）
+    check-interval: 5
+    # 玩家需要持续靠近的时长（秒），达到后才开始生成爱心
+    duration-seconds: 5
+
+  # 头颅获取玩法
+  head:
+    enabled: true
+    # 获取方式：/head（获取自己的头颅）或 /specialgameplay head [玩家名]（管理员获取他人头颅）
+    # 当设为 false 时，/head 与 /specialgameplay head 命令均不可用。
