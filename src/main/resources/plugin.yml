@@ -1,5 +1,5 @@
 name: SpecialGameplay
-version: '1.0'
+version: '1.1'
 main: top.mcocet.specialGameplay.SpecialGameplay
 api-version: '1.21'
 authors: [ MCOCET ]
@@ -19,6 +19,8 @@ commands:
       /<command> bindEffect <效果> [等级] - 绑定药水效果
       /<command> bindEffect clear|list - 清除/查看绑定效果
       /<command> potionpaper <效果> [等级] - 获得一张药水纸
+      /<command> armorEffect <效果> [等级] | clear | list - 为手持护甲绑定/清除/查看药水效果
+      /<command> scavenge - 打开拆解台
       /<command> head [玩家名] - 获取玩家头颅（管理员）
     aliases: [sg, sgp]
 
@@ -63,3 +65,30 @@ permissions:
   bigeffect.bind:
     description: 允许绑定药水效果到物品
     default: op
+  armoreffect.bind:
+    description: 允许为护甲绑定药水效果
+    default: op
+
+  specialgameplay.elevator.use:
+    description: 允许使用电梯告示牌
+    default: true
+
+  specialgameplay.elytra.launch:
+    description: 允许使用鞘翅弹射
+    default: true
+
+  specialgameplay.elytra.boost:
+    description: 允许使用鞘翅推进
+    default: true
+
+  specialgameplay.totem.inventory:
+    description: 允许从背包触发图腾
+    default: true
+
+  specialgameplay.scavenger.use:
+    description: 允许使用拆解台
+    default: true
+
+  specialgameplay.sit.use:
+    description: 允许右键台阶/半砖坐下或潜行右键床坐下
+    default: true

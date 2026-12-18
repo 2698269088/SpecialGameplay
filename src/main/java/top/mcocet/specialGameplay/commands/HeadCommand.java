@@ -37,7 +37,10 @@ public class HeadCommand implements CommandExecutor {
         }
 
         ItemStack head = PlayerHeadManager.createPlayerHead(player);
-        player.getInventory().addItem(head);
+        java.util.Map<Integer, ItemStack> leftover = player.getInventory().addItem(head);
+        for (ItemStack item : leftover.values()) {
+            player.getWorld().dropItemNaturally(player.getLocation(), item);
+        }
         player.sendMessage(ChatColor.GREEN + "已获得你的头颅！");
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.0f);
         return true;

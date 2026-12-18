@@ -1,20 +1,24 @@
 package top.mcocet.specialGameplay.utils;
 
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.metadata.FixedMetadataValue;
 import top.mcocet.specialGameplay.SpecialGameplay;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class RideManager {
 
     private static RideManager instance;
-    private final Map<UUID, UUID> riderMap = new HashMap<>(); // 骑手 -> 被骑者
-    private final Map<UUID, UUID> riddenMap = new HashMap<>(); // 被骑者 -> 骑手
+    private final Map<UUID, UUID> riderMap = new ConcurrentHashMap<>(); // 骑手 -> 被骑者
+    private final Map<UUID, UUID> riddenMap = new ConcurrentHashMap<>(); // 被骑者 -> 骑手
+    private final Map<UUID, Boolean> originalAllowFlight = new ConcurrentHashMap<>();
+    private final Map<UUID, Boolean> originalFlying = new ConcurrentHashMap<>();
+    private final Map<UUID, Location> targetLastLocation = new ConcurrentHashMap<>();
+    private final Map<UUID, Location> lastRiderSyncLocation = new ConcurrentHashMap<>();
 
     private RideManager() {}
 
@@ -56,20 +60,21 @@ public class RideManager {
         riderMap.put(riderId, targetId);
         riddenMap.put(targetId, riderId);
 
+        // 记录骑手原本的飞行状态，下马时恢复
+        originalAllowFlight.put(riderId, rider.getAllowFlight());
+        originalFlying.put(riderId, rider.isFlying());
+
         // 设置metadata标记
         rider.setMetadata("riding", new FixedMetadataValue(SpecialGameplay.getInstance(), true));
         target.setMetadata("beingRidden", new FixedMetadataValue(SpecialGameplay.getInstance(), true));
 
-        // 将骑手传送到目标头上（使用异步传送）
-        double heightOffset = SpecialGameplay.getInstance().getConfigManager().getRideHeightOffset();
-        Location targetLoc = target.getLocation().add(0, heightOffset, 0);
-        rider.teleportAsync(targetLoc).exceptionally(throwable -> {
-            // 如果异步传送失败，尝试同步传送
-            if (!(throwable instanceof UnsupportedOperationException)) {
-                rider.teleport(targetLoc);
-            }
-            return null;
-        });
+        Location targetLoc = target.getLocation().clone();
+        targetLastLocation.put(targetId, targetLoc);
+        lastRiderSyncLocation.put(targetId, targetLoc);
+
+        // 将骑手传送到目标头上（异步传送，失败时不从异步线程同步传送）
+        Location rideLoc = targetLoc.clone().add(0, SpecialGameplay.getInstance().getConfigManager().getRideHeightOffset(), 0);
+        rider.teleportAsync(rideLoc);
 
         // 设置骑手为飞行模式防止掉落
         rider.setAllowFlight(true);
@@ -96,39 +101,40 @@ public class RideManager {
             target.removeMetadata("beingRidden", SpecialGameplay.getInstance());
         }
 
-        // 恢复骑手的飞行状态（可配置）
-        if (SpecialGameplay.getInstance().getConfigManager().isRideRestoreFlight()
-                && !rider.isOp() && rider.getGameMode() != org.bukkit.GameMode.CREATIVE) {
-            rider.setAllowFlight(false);
-            rider.setFlying(false);
+        // 恢复骑手原来的飞行状态，避免插件赋予的飞行被永久保留
+        Boolean hadFlight = originalAllowFlight.remove(riderId);
+        Boolean wasFlying = originalFlying.remove(riderId);
+        if (rider.getGameMode() != GameMode.CREATIVE && rider.getGameMode() != GameMode.SPECTATOR) {
+            if (SpecialGameplay.getInstance().getConfigManager().isRideRestoreFlight()) {
+                boolean allow = Boolean.TRUE.equals(hadFlight);
+                rider.setAllowFlight(allow);
+                rider.setFlying(allow && Boolean.TRUE.equals(wasFlying));
+            } else if (!Boolean.TRUE.equals(hadFlight)) {
+                // 原本不能飞行时，至少清除本插件临时授予的飞行
+                rider.setAllowFlight(false);
+                rider.setFlying(false);
+            }
         }
 
         // 清除映射
         riderMap.remove(riderId);
-        if (target != null) {
-            riddenMap.remove(targetId);
+        riddenMap.remove(targetId);
+        targetLastLocation.remove(targetId);
+        lastRiderSyncLocation.remove(targetId);
+
+        if (!rider.isOnline()) {
+            return;
         }
 
-        // 将骑手传送到目标旁边（使用异步传送）
+        // 将骑手传送回目标旁边（使用异步传送）
         if (target != null && target.isOnline()) {
             double offsetY = SpecialGameplay.getInstance().getConfigManager().getRideDismountOffsetY();
             double offsetZ = SpecialGameplay.getInstance().getConfigManager().getRideDismountOffsetZ();
             Location targetLoc = target.getLocation().add(0, offsetY, offsetZ);
-            rider.teleportAsync(targetLoc).exceptionally(throwable -> {
-                if (!(throwable instanceof UnsupportedOperationException)) {
-                    rider.teleport(targetLoc);
-                }
-                return null;
-            });
+            rider.teleportAsync(targetLoc);
         } else {
-            // 如果目标不在线，传送到原地
             Location targetLoc = rider.getLocation().add(0, 1, 0);
-            rider.teleportAsync(targetLoc).exceptionally(throwable -> {
-                if (!(throwable instanceof UnsupportedOperationException)) {
-                    rider.teleport(targetLoc);
-                }
-                return null;
-            });
+            rider.teleportAsync(targetLoc);
         }
     }
 
@@ -150,6 +156,11 @@ public class RideManager {
             // 清理数据
             riddenMap.remove(targetId);
             riderMap.remove(riderId);
+            originalAllowFlight.remove(riderId);
+            originalFlying.remove(riderId);
+            targetLastLocation.remove(targetId);
+            lastRiderSyncLocation.remove(targetId);
+            target.removeMetadata("beingRidden", SpecialGameplay.getInstance());
         }
     }
 
@@ -190,6 +201,70 @@ public class RideManager {
     }
 
     /**
+     * 更新被骑者最后已知位置
+     */
+    public void updateTargetLocation(Player target) {
+        if (isBeingRidden(target)) {
+            targetLastLocation.put(target.getUniqueId(), target.getLocation().clone());
+        }
+    }
+
+    /**
+     * 被骑者移动时同步骑手到其头顶（带最小位移阈值，避免每次移动事件都传送）
+     */
+    public void syncRiderToTarget(Player target) {
+        UUID targetId = target.getUniqueId();
+        if (!isBeingRidden(target)) {
+            return;
+        }
+        Location targetLoc = target.getLocation().clone();
+        targetLastLocation.put(targetId, targetLoc);
+
+        Location lastSync = lastRiderSyncLocation.get(targetId);
+        if (lastSync != null && lastSync.getWorld() != null && lastSync.getWorld().equals(targetLoc.getWorld())
+                && lastSync.distanceSquared(targetLoc) < 0.04) {
+            return;
+        }
+
+        Player rider = getRider(target);
+        if (rider == null || !rider.isOnline()) {
+            return;
+        }
+
+        lastRiderSyncLocation.put(targetId, targetLoc);
+        double heightOffset = SpecialGameplay.getInstance().getConfigManager().getRideHeightOffset();
+        Location rideLoc = targetLoc.clone().add(0, heightOffset, 0);
+        rider.teleportAsync(rideLoc);
+
+        float yaw = targetLoc.getYaw();
+        float pitch = targetLoc.getPitch();
+        rider.getScheduler().run(SpecialGameplay.getInstance(), task -> {
+            if (rider.isOnline()) {
+                rider.setRotation(yaw, pitch);
+            }
+        }, null);
+    }
+
+    /**
+     * 约束骑手不要离开被骑者太远（防止目标静止时骑手飞走）
+     */
+    public void constrainRider(Player rider) {
+        UUID targetId = riderMap.get(rider.getUniqueId());
+        if (targetId == null) {
+            return;
+        }
+        Location targetLoc = targetLastLocation.get(targetId);
+        if (targetLoc == null || targetLoc.getWorld() == null || !targetLoc.getWorld().equals(rider.getWorld())) {
+            return;
+        }
+        double heightOffset = SpecialGameplay.getInstance().getConfigManager().getRideHeightOffset();
+        Location desired = targetLoc.clone().add(0, heightOffset, 0);
+        if (rider.getLocation().distanceSquared(desired) > 1.0) {
+            rider.teleportAsync(desired);
+        }
+    }
+
+    /**
      * 清理玩家数据
      */
     public void clearPlayerData(Player player) {
@@ -200,6 +275,8 @@ public class RideManager {
             UUID targetId = riderMap.get(id);
             riddenMap.remove(targetId);
             riderMap.remove(id);
+            targetLastLocation.remove(targetId);
+            lastRiderSyncLocation.remove(targetId);
         }
 
         // 如果玩家是被骑者
@@ -207,7 +284,14 @@ public class RideManager {
             UUID riderId = riddenMap.get(id);
             riderMap.remove(riderId);
             riddenMap.remove(id);
+            originalAllowFlight.remove(riderId);
+            originalFlying.remove(riderId);
+            targetLastLocation.remove(id);
+            lastRiderSyncLocation.remove(id);
         }
+
+        originalAllowFlight.remove(id);
+        originalFlying.remove(id);
 
         player.removeMetadata("riding", SpecialGameplay.getInstance());
         player.removeMetadata("beingRidden", SpecialGameplay.getInstance());

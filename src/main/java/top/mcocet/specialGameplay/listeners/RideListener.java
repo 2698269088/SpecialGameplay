@@ -1,8 +1,5 @@
 package top.mcocet.specialGameplay.listeners;
 
-import org.bukkit.Bukkit;
-import org.bukkit.GameMode;
-import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -13,21 +10,21 @@ import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
 import top.mcocet.specialGameplay.SpecialGameplay;
 import top.mcocet.specialGameplay.config.ConfigManager;
 import top.mcocet.specialGameplay.utils.RideManager;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class RideListener implements Listener {
 
     private final ConfigManager configManager;
     private final RideManager rideManager;
-    private final Map<UUID, Long> cooldownMap = new HashMap<>();
+    private final Map<UUID, Long> cooldownMap = new ConcurrentHashMap<>();
 
     public RideListener() {
         this.configManager = SpecialGameplay.getInstance().getConfigManager();
@@ -115,26 +112,28 @@ public class RideListener implements Listener {
 
         Player player = event.getPlayer();
 
-        // 如果玩家在被骑乘状态，更新骑手位置
         if (rideManager.isBeingRidden(player)) {
-            Player rider = rideManager.getRider(player);
-            if (rider != null && rider.isOnline()) {
-                // 计算目标位置 - 被骑乘者头上
-                Location targetLoc = player.getLocation().clone();
-                targetLoc.add(0, configManager.getRideHeightOffset(), 0);
+            // 被骑者移动时同步骑手位置
+            rideManager.syncRiderToTarget(player);
+        } else if (rideManager.isRiding(player)) {
+            // 骑手不能离开被骑者太远
+            rideManager.constrainRider(player);
+        }
+    }
 
-                // 同步朝向
-                rider.setRotation(player.getLocation().getYaw(), player.getLocation().getPitch());
-
-                // 使用异步传送（Folia兼容）
-                rider.teleportAsync(targetLoc).exceptionally(throwable -> {
-                    // 如果异步传送失败，尝试同步传送（非Folia环境）
-                    if (!(throwable instanceof UnsupportedOperationException)) {
-                        rider.teleport(targetLoc);
-                    }
-                    return null;
-                });
-            }
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerTeleport(PlayerTeleportEvent event) {
+        if (!configManager.isRideEnabled()) {
+            return;
+        }
+        Player player = event.getPlayer();
+        if (rideManager.isBeingRidden(player)) {
+            // 传送完成后下一 tick 同步骑手
+            player.getScheduler().run(SpecialGameplay.getInstance(), task -> {
+                if (player.isOnline() && rideManager.isBeingRidden(player)) {
+                    rideManager.syncRiderToTarget(player);
+                }
+            }, null);
         }
     }
 
@@ -172,6 +171,7 @@ public class RideListener implements Listener {
     @EventHandler(priority = EventPriority.NORMAL)
     public void onPlayerQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
+        cooldownMap.remove(player.getUniqueId());
 
         // 玩家退出时清除骑乘关系
         if (rideManager.isRiding(player)) {
@@ -202,7 +202,7 @@ public class RideListener implements Listener {
         );
 
         rider.getWorld().playSound(
-                rider.getLocation(),
+            rider.getLocation(),
                 Sound.ENTITY_PLAYER_ATTACK_SWEEP,
                 0.8f,
                 0.8f
@@ -220,11 +220,11 @@ public class RideListener implements Listener {
 
     private boolean isOnCooldown(Player player) {
         UUID uuid = player.getUniqueId();
-        if (!cooldownMap.containsKey(uuid)) {
+        Long lastUse = cooldownMap.get(uuid);
+        if (lastUse == null) {
             return false;
         }
 
-        long lastUse = cooldownMap.get(uuid);
         long currentTime = System.currentTimeMillis();
         int cooldownTicks = configManager.getRideCooldown();
         long cooldownMillis = cooldownTicks * 50L;

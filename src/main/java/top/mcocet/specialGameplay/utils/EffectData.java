@@ -114,10 +114,8 @@ public class EffectData {
     private static void updateEffectLore(ItemMeta meta, List<PotionEffect> effects) {
         List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
 
-        // 移除旧的效果Lore（以"绑定效果:"开头的行）
-        lore.removeIf(line -> line.contains("绑定效果:"));
-        lore.removeIf(String::isEmpty);
-        lore.removeIf(line -> line.trim().isEmpty());
+        // 移除旧的效果Lore（只移除本插件写入的行，保留其他 Lore）
+        removeEffectLore(lore);
 
         // 添加新的效果Lore
         if (!effects.isEmpty()) {
@@ -128,6 +126,13 @@ public class EffectData {
         }
 
         meta.setLore(lore);
+    }
+
+    private static void removeEffectLore(List<String> lore) {
+        lore.removeIf(line -> line.startsWith("§7§o绑定效果:"));
+        while (!lore.isEmpty() && lore.get(lore.size() - 1).trim().isEmpty()) {
+            lore.remove(lore.size() - 1);
+        }
     }
 
     /**
@@ -207,12 +212,10 @@ public class EffectData {
 
         meta.getPersistentDataContainer().remove(EFFECT_KEY);
 
-        // 移除效果 Lore（以"绑定效果:"开头的行）
+        // 移除效果 Lore（只移除本插件写入的行）
         if (meta.hasLore()) {
             List<String> lore = new ArrayList<>(meta.getLore());
-            lore.removeIf(line -> line.contains("绑定效果:"));
-            lore.removeIf(String::isEmpty);
-            lore.removeIf(line -> line.trim().isEmpty());
+            removeEffectLore(lore);
             meta.setLore(lore.isEmpty() ? null : lore);
         }
 
@@ -223,7 +226,7 @@ public class EffectData {
     /**
      * 获取药水效果的等级(罗马数字)
      */
-    private static String getEffectRomanLevel(int amplifier) {
+    public static String getEffectRomanLevel(int amplifier) {
         switch (amplifier) {
             case 0: return "I";
             case 1: return "II";
@@ -237,7 +240,7 @@ public class EffectData {
     /**
      * 获取药水效果的显示名称
      */
-    private static String getEffectDisplayName(PotionEffectType type) {
+    public static String getEffectDisplayName(PotionEffectType type) {
         if (type == null) return "未知效果";
 
         String name = type.getKey().getKey();

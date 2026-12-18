@@ -9,6 +9,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerItemDamageEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.CraftingInventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.PotionMeta;
@@ -19,11 +20,11 @@ import top.mcocet.specialGameplay.utils.EffectData;
 import top.mcocet.specialGameplay.utils.PotionPaperManager;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 药水纸监听器
@@ -43,7 +44,7 @@ public class PotionPaperListener implements Listener {
     private final Random random = new Random();
 
     // 消息冷却，避免事件频繁触发时刷屏
-    private final Map<UUID, Long> messageCooldowns = new HashMap<>();
+    private final Map<UUID, Long> messageCooldowns = new ConcurrentHashMap<>();
     private static final long MESSAGE_COOLDOWN_MS = 2000;
 
     public PotionPaperListener() {
@@ -140,7 +141,9 @@ public class PotionPaperListener implements Listener {
 
         // 判定是否附加失败
         double failRate = configManager.getPotionPaperApplyFailRate();
-        Player viewer = (Player) event.getView().getPlayer();
+        if (!(event.getView().getPlayer() instanceof Player viewer)) {
+            return;
+        }
         if (random.nextDouble() < failRate) {
             // 失败：结果设为原装备（无绑定效果），药水纸在取出结果时被消耗
             event.setResult(first.clone());
@@ -189,14 +192,18 @@ public class PotionPaperListener implements Listener {
         }
     }
 
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        messageCooldowns.remove(event.getPlayer().getUniqueId());
+    }
+
     /**
      * 判断材料是否为药水类物品
      */
     private boolean isPotionMaterial(Material material) {
         return material == Material.POTION
                 || material == Material.SPLASH_POTION
-                || material == Material.LINGERING_POTION
-                || material == Material.TIPPED_ARROW;
+                || material == Material.LINGERING_POTION;
     }
 
     /**

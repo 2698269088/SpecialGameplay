@@ -137,7 +137,18 @@ public class PotionPaperManager {
         if (item == null || item.getType().isAir()) {
             return false;
         }
-        String name = item.getType().name();
+        Material type = item.getType();
+        switch (type) {
+            case BOW, CROSSBOW, TRIDENT, SHIELD, ELYTRA, FISHING_ROD, SHEARS,
+                 FLINT_AND_STEEL, CARROT_ON_A_STICK, WARPED_FUNGUS_ON_A_STICK,
+                 BRUSH, MACE, WOLF_ARMOR -> {
+                return true;
+            }
+            default -> {
+                // fall through to suffix checks for prefixed materials
+            }
+        }
+        String name = type.name();
         return name.endsWith("_HELMET")
                 || name.endsWith("_CHESTPLATE")
                 || name.endsWith("_LEGGINGS")
@@ -146,19 +157,14 @@ public class PotionPaperManager {
                 || name.endsWith("_AXE")
                 || name.endsWith("_PICKAXE")
                 || name.endsWith("_SHOVEL")
-                || name.endsWith("_HOE")
-                || name.endsWith("_BOW")
-                || name.endsWith("_CROSSBOW")
-                || name.endsWith("_TRIDENT")
-                || name.endsWith("_SHIELD")
-                || name.endsWith("_ELYTRA")
-                || name.endsWith("_FISHING_ROD")
-                || name.endsWith("_SHEARS")
-                || name.endsWith("_FLINT_AND_STEEL")
-                || name.endsWith("_CARROT_ON_A_STICK")
-                || name.endsWith("_WARPED_FUNGUS_ON_A_STICK")
-                || name.endsWith("_BRUSH")
-                || name.endsWith("_MACE");
+                || name.endsWith("_HOE");
+    }
+
+    /**
+     * 重置单例（插件禁用时调用）
+     */
+    public static void reset() {
+        instance = null;
     }
 
     /**

@@ -1,5 +1,6 @@
 package top.mcocet.specialGameplay.listeners;
 
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.bukkit.Bukkit;
 import org.bukkit.Particle;
 import org.bukkit.entity.Player;
@@ -9,29 +10,44 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitTask;
+import top.mcocet.specialGameplay.SpecialGameplay;
 import top.mcocet.specialGameplay.config.ConfigManager;
 import top.mcocet.specialGameplay.utils.EffectData;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 效果绑定监听器
  *
- * 移植自原版 BigEffect 插件的 EffectListener：
  * - 周期性检查玩家物品栏，自动应用已绑定效果的物品
  * - 支持一个物品绑定多个效果
- * - 兼容 Folia 多线程服务器（GlobalRegionScheduler + EntityScheduler）
+ * - Folia：单一全局定时任务，再通过玩家 EntityScheduler 在对应区域线程检查背包
  * - 普通 Paper/Bukkit 服务器使用 BukkitScheduler
  */
 public class EffectListener implements Listener {
 
+    private final SpecialGameplay plugin;
     private final ConfigManager configManager;
-    private final Map<UUID, Object> playerSchedulers = new HashMap<>();
     private final boolean isFolia;
 
+    // 当前周期任务（ScheduledTask 或 BukkitTask）
+    private Object taskObject;
+
+    // 记录本插件给玩家施加过的效果类型，用于退出时只清理本插件效果
+    private final Map<UUID, Set<PotionEffectType>> appliedEffects = new ConcurrentHashMap<>();
+
     public EffectListener() {
-        this.configManager = top.mcocet.specialGameplay.SpecialGameplay.getInstance().getConfigManager();
-        // 检测是否为 Folia 服务器
+        this.plugin = SpecialGameplay.getInstance();
+        this.configManager = plugin.getConfigManager();
         this.isFolia = isFoliaServer();
     }
 
@@ -48,7 +64,7 @@ public class EffectListener implements Listener {
     }
 
     /**
-     * 玩家加入时开始检查物品栏
+     * 玩家加入时安排一次立即检查
      */
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
@@ -56,80 +72,73 @@ public class EffectListener implements Listener {
             return;
         }
         Player player = event.getPlayer();
-        // 启动该玩家的效果检查任务
-        startPlayerTask(player);
+        if (isFolia) {
+            schedulePlayerCheck(player);
+        } else {
+            checkAndApplyEffects(player);
+        }
     }
 
     /**
-     * 玩家离开时停止任务
+     * 玩家离开时清理记录，并按配置清除本插件施加的效果
      */
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
-        stopPlayerTask(player);
+        Set<PotionEffectType> tracked = appliedEffects.remove(player.getUniqueId());
 
-        // 是否在退出时清除绑定效果
-        if (configManager.isEffectBindClearOnQuit()) {
-            player.getActivePotionEffects().forEach(e -> player.removePotionEffect(e.getType()));
+        // 只清除本插件施加过的效果，不影响其他来源的药水效果
+        if (configManager.isEffectBindClearOnQuit() && tracked != null) {
+            for (PotionEffectType type : tracked) {
+                player.removePotionEffect(type);
+            }
         }
     }
 
     /**
-     * 启动玩家专属的效果检查任务
+     * 启动检查任务（如果已有任务会先取消）
      */
-    private void startPlayerTask(Player player) {
-        UUID playerId = player.getUniqueId();
-
-        // 如果已有任务，先停止
-        stopPlayerTask(player);
+    private void startTask() {
+        stopTask();
+        int interval = Math.max(1, configManager.getRefreshIntervalTicks());
 
         if (isFolia) {
-            startFoliaPlayerTask(player, playerId);
+            // 只启动一个全局定时任务，再为每个玩家提交实体任务
+            taskObject = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> {
+                if (!configManager.isEffectBindEnabled()) {
+                    return;
+                }
+                for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
+                    schedulePlayerCheck(onlinePlayer);
+                }
+            }, 1L, interval);
         } else {
-            startBukkitPlayerTask(player, playerId);
+            taskObject = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+                if (!configManager.isEffectBindEnabled()) {
+                    return;
+                }
+                for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
+                    checkAndApplyEffects(onlinePlayer);
+                }
+            }, 1L, interval);
         }
     }
 
-    /**
-     * Folia 玩家任务 - 使用 GlobalRegionScheduler 定时，EntityScheduler 应用效果
-     */
-    private void startFoliaPlayerTask(Player player, UUID playerId) {
-        try {
-            // 获取 GlobalRegionScheduler: Bukkit.getServer().getGlobalRegionScheduler()
-            Object globalScheduler = Bukkit.getServer().getClass().getMethod("getGlobalRegionScheduler").invoke(Bukkit.getServer());
-            if (globalScheduler == null) {
-                configManager.getPluginLogger().warning("[Folia] 无法获取全局区域调度器");
-                return;
+    private void schedulePlayerCheck(Player player) {
+        player.getScheduler().run(plugin, task -> {
+            if (player.isOnline() && configManager.isEffectBindEnabled()) {
+                checkAndApplyEffects(player);
             }
+        }, null);
+    }
 
-            // 获取 runAtFixedRate 方法
-            java.lang.reflect.Method runAtFixedRateMethod = globalScheduler.getClass().getMethod(
-                "runAtFixedRate",
-                org.bukkit.plugin.Plugin.class,
-                java.util.function.Consumer.class,
-                long.class,
-                long.class
-            );
-
-            // 启动固定速率任务：延迟1tick开始，使用配置的刷新间隔
-            int intervalTicks = configManager.getRefreshIntervalTicks();
-            Object scheduledTask = runAtFixedRateMethod.invoke(
-                globalScheduler,
-                top.mcocet.specialGameplay.SpecialGameplay.getInstance(),
-                (java.util.function.Consumer<Object>) (task) -> {
-                    // 遍历所有在线玩家，检查物品栏（在全局线程安全读取）
-                    for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
-                        checkAndScheduleEffects(onlinePlayer);
-                    }
-                },
-                1L,   // 初始延迟：1 tick后执行（必须 > 0）
-                Math.max(1L, intervalTicks)  // 周期：使用配置文件中的刷新间隔
-            );
-
-            playerSchedulers.put(playerId, scheduledTask);
-        } catch (Exception e) {
-            configManager.getPluginLogger().severe("[Folia] 启动任务失败: " + e.getMessage());
+    private void stopTask() {
+        if (taskObject instanceof ScheduledTask scheduledTask) {
+            scheduledTask.cancel();
+        } else if (taskObject instanceof BukkitTask bukkitTask) {
+            bukkitTask.cancel();
         }
+        taskObject = null;
     }
 
     /**
@@ -143,171 +152,30 @@ public class EffectListener implements Listener {
     }
 
     /**
-     * 检查玩家物品栏，将需要应用的效果通过 EntityScheduler 提交到玩家所在区域线程执行
-     * 支持一个物品绑定多个效果
-     */
-    private void checkAndScheduleEffects(Player player) {
-        if (!player.isOnline()) return;
-
-        ItemStack[] contents = getItemsToCheck(player);
-
-        for (ItemStack item : contents) {
-            if (item == null || item.getType().isAir() || !item.hasItemMeta()) continue;
-
-            // 获取物品绑定的所有效果
-            java.util.List<PotionEffect> boundEffects = EffectData.getBoundEffects(item);
-            if (boundEffects == null || boundEffects.isEmpty()) continue;
-
-            // 对每个绑定效果检查是否需要应用
-            for (PotionEffect boundEffect : boundEffects) {
-                // 黑名单中的效果不生效
-                if (configManager.isEffectBlacklisted(boundEffect.getType())) {
-                    continue;
-                }
-
-                PotionEffect existingEffect = player.getPotionEffect(boundEffect.getType());
-                boolean shouldApply = false;
-
-                if (existingEffect == null) {
-                    shouldApply = true;
-                } else if (existingEffect.getDuration() < configManager.getRefreshThresholdTicks()) {
-                    shouldApply = true;
-                }
-
-                if (shouldApply) {
-                    scheduleEffectOnPlayerThread(player, boundEffect);
-                }
-            }
-        }
-    }
-
-    /**
-     * 使用玩家 EntityScheduler 在正确的区域线程上应用药水效果
-     * 注意：run(Plugin, Consumer<ScheduledTask>, Runnable) 中
-     *       Consumer 是任务执行体，Runnable 是取消回调（可为 null）
-     * 持续时间使用配置文件中的值
-     */
-    private void scheduleEffectOnPlayerThread(Player player, PotionEffect effect) {
-        try {
-            Object scheduler = player.getScheduler();
-            if (scheduler == null) return;
-
-            int duration = configManager.getEffectDurationTicks();
-
-            java.lang.reflect.Method runMethod = scheduler.getClass().getMethod(
-                "run",
-                org.bukkit.plugin.Plugin.class,
-                java.util.function.Consumer.class,
-                java.lang.Runnable.class
-            );
-
-            runMethod.invoke(
-                scheduler,
-                top.mcocet.specialGameplay.SpecialGameplay.getInstance(),
-                (java.util.function.Consumer<Object>) (task) -> {
-                    // Consumer 是任务执行体，在实体所属区域线程执行
-                    if (player.isOnline()) {
-                        player.addPotionEffect(new PotionEffect(
-                            effect.getType(), duration, effect.getAmplifier(), true, true, true
-                        ));
-                        // 是否显示应用效果粒子
-                        if (configManager.isEffectBindShowParticles()) {
-                            player.getWorld().spawnParticle(Particle.WITCH,
-                                    player.getLocation().add(0, 1.0, 0), 15, 0.3, 0.3, 0.3, 0.01);
-                        }
-                    }
-                },
-                null  // Runnable 是取消回调，这里不需要
-            );
-        } catch (Exception e) {
-            configManager.getPluginLogger().warning("[Folia] 通过 EntityScheduler 应用效果失败: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Bukkit 玩家任务
-     */
-    private void startBukkitPlayerTask(Player player, UUID playerId) {
-        if (isFolia) {
-            configManager.getPluginLogger().warning("[Bukkit] Folia 环境不支持 BukkitScheduler，跳过任务创建");
-            return;
-        }
-        org.bukkit.scheduler.BukkitRunnable task = new org.bukkit.scheduler.BukkitRunnable() {
-            @Override
-            public void run() {
-                if (!player.isOnline()) {
-                    this.cancel();
-                    return;
-                }
-                checkAndApplyEffects(player);
-            }
-        };
-
-        task.runTaskTimer(top.mcocet.specialGameplay.SpecialGameplay.getInstance(), 0L, configManager.getRefreshIntervalTicks());
-        playerSchedulers.put(playerId, task);
-    }
-
-    /**
-     * 停止玩家的效果检查任务
-     */
-    private void stopPlayerTask(Player player) {
-        UUID playerId = player.getUniqueId();
-        Object schedulerOrTask = playerSchedulers.remove(playerId);
-
-        if (schedulerOrTask != null) {
-            if (schedulerOrTask instanceof org.bukkit.scheduler.BukkitRunnable) {
-                ((org.bukkit.scheduler.BukkitRunnable) schedulerOrTask).cancel();
-            }
-            // Folia 任务会自动清理
-        }
-    }
-
-    /**
-     * 为所有当前在线玩家启动任务（用于插件启用时或运行时启用玩法）
-     */
-    public void startTasksForExistingPlayers() {
-        Collection<? extends Player> onlinePlayers = Bukkit.getOnlinePlayers();
-        for (Player player : onlinePlayers) {
-            startPlayerTask(player);
-        }
-    }
-
-    /**
-     * 停止所有玩家的效果检查任务（用于运行时禁用玩法）
-     */
-    public void stopAllTasks() {
-        for (Object schedulerOrTask : new ArrayList<>(playerSchedulers.values())) {
-            if (schedulerOrTask instanceof org.bukkit.scheduler.BukkitRunnable) {
-                ((org.bukkit.scheduler.BukkitRunnable) schedulerOrTask).cancel();
-            }
-            // Folia 任务通过反射调用 cancel
-            try {
-                schedulerOrTask.getClass().getMethod("cancel").invoke(schedulerOrTask);
-            } catch (Exception ignored) {
-            }
-        }
-        playerSchedulers.clear();
-    }
-
-    /**
-     * 检查玩家物品栏并应用药水效果（Bukkit 环境使用）
-     * 支持一个物品绑定多个效果
+     * 检查玩家物品栏并应用绑定的药水效果（必须在玩家所属线程执行）
      */
     private void checkAndApplyEffects(Player player) {
+        if (!player.isOnline()) {
+            return;
+        }
+
+        int duration = configManager.getEffectDurationTicks();
+        int threshold = configManager.getRefreshThresholdTicks();
         ItemStack[] contents = getItemsToCheck(player);
+
+        // 同类型效果取等级最高的
+        Map<PotionEffectType, PotionEffect> toApply = new HashMap<>();
 
         for (ItemStack item : contents) {
             if (item == null || item.getType().isAir() || !item.hasItemMeta()) {
                 continue;
             }
 
-            // 获取物品绑定的所有效果
-            java.util.List<PotionEffect> boundEffects = EffectData.getBoundEffects(item);
+            List<PotionEffect> boundEffects = EffectData.getBoundEffects(item);
             if (boundEffects == null || boundEffects.isEmpty()) {
                 continue;
             }
 
-            // 对每个绑定效果检查是否需要应用
             for (PotionEffect boundEffect : boundEffects) {
                 // 黑名单中的效果不生效
                 if (configManager.isEffectBlacklisted(boundEffect.getType())) {
@@ -315,35 +183,53 @@ public class EffectListener implements Listener {
                 }
 
                 PotionEffect existingEffect = player.getPotionEffect(boundEffect.getType());
-                boolean shouldApply = false;
-
-                if (existingEffect == null) {
-                    shouldApply = true;
-                } else if (existingEffect.getDuration() < configManager.getRefreshThresholdTicks()) {
-                    shouldApply = true;
+                boolean shouldApply = existingEffect == null || existingEffect.getDuration() < threshold;
+                if (!shouldApply) {
+                    continue;
                 }
 
-                if (shouldApply) {
-                    try {
-                        PotionEffect newEffect = new PotionEffect(
-                            boundEffect.getType(),
-                            configManager.getEffectDurationTicks(),
-                            boundEffect.getAmplifier(),
-                            true,
-                            true,
-                            true
-                        );
-                        player.addPotionEffect(newEffect);
-                        // 是否显示应用效果粒子
-                        if (configManager.isEffectBindShowParticles()) {
-                            player.getWorld().spawnParticle(Particle.WITCH,
-                                    player.getLocation().add(0, 1.0, 0), 15, 0.3, 0.3, 0.3, 0.01);
-                        }
-                    } catch (Exception e) {
-                        configManager.getPluginLogger().severe("[错误] 应用效果时发生异常: " + e.getMessage());
-                    }
+                PotionEffect currentBest = toApply.get(boundEffect.getType());
+                if (currentBest == null || boundEffect.getAmplifier() > currentBest.getAmplifier()) {
+                    toApply.put(boundEffect.getType(), boundEffect);
                 }
             }
         }
+
+        if (toApply.isEmpty()) {
+            return;
+        }
+
+        boolean showParticles = configManager.isEffectBindShowParticles();
+        for (PotionEffect boundEffect : toApply.values()) {
+            player.addPotionEffect(new PotionEffect(
+                    boundEffect.getType(),
+                    duration,
+                    boundEffect.getAmplifier(),
+                    true,
+                    showParticles,
+                    true
+            ));
+            appliedEffects.computeIfAbsent(player.getUniqueId(), k -> ConcurrentHashMap.newKeySet())
+                    .add(boundEffect.getType());
+        }
+
+        if (showParticles) {
+            player.getWorld().spawnParticle(Particle.WITCH,
+                    player.getLocation().add(0, 1.0, 0), 15, 0.3, 0.3, 0.3, 0.01);
+        }
+    }
+
+    /**
+     * 启动/重启任务（用于插件启用时或运行时启用玩法）
+     */
+    public void startTasksForExistingPlayers() {
+        startTask();
+    }
+
+    /**
+     * 停止周期任务（用于运行时禁用玩法或插件禁用）
+     */
+    public void stopAllTasks() {
+        stopTask();
     }
 }

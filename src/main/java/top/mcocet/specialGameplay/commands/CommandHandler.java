@@ -13,8 +13,11 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import top.mcocet.specialGameplay.SpecialGameplay;
 import top.mcocet.specialGameplay.config.ConfigManager;
+import top.mcocet.specialGameplay.listeners.ArmorEffectListener;
 import top.mcocet.specialGameplay.listeners.EffectListener;
 import top.mcocet.specialGameplay.listeners.LoveListener;
+import top.mcocet.specialGameplay.listeners.SleepSpeedupListener;
+import top.mcocet.specialGameplay.utils.ArmorEffectData;
 import top.mcocet.specialGameplay.utils.EffectData;
 import top.mcocet.specialGameplay.utils.EmperorAppleManager;
 import top.mcocet.specialGameplay.utils.PlayerHeadManager;
@@ -43,7 +46,8 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
 
     // 所有玩法名称（toggle / status 使用）
     private static final List<String> FEATURES = Arrays.asList(
-            "fireball", "ride", "substitute_totem", "emperor_apple", "effect_bind", "love", "head");
+            "fireball", "ride", "substitute_totem", "emperor_apple", "effect_bind", "love", "head",
+            "elevator", "armor_effects", "elytra", "sleep_speedup", "totem_enhance", "scavenger", "sit");
 
     // 效果绑定子命令
     private static final List<String> BIND_SUBCOMMANDS = Arrays.asList("clear", "list");
@@ -89,6 +93,12 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             case "potionpaper":
             case "pp":
                 return handlePotionPaper(sender, args);
+            case "armoreffect":
+            case "armoreffects":
+                return handleArmorEffect(sender, args);
+            case "scavenge":
+            case "scavenger":
+                return handleScavenge(sender);
             case "head":
                 return handleHead(sender, args);
             default:
@@ -105,6 +115,7 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         }
         try {
             configManager.reloadConfig();
+            plugin.syncSubstituteTotemRecipe();
             sender.sendMessage(ChatColor.GREEN + "✓ 配置文件已重新加载！");
 
             // 根据新配置启停效果绑定任务
@@ -127,6 +138,26 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
                 }
             }
 
+            // 根据新配置启停护甲效果任务
+            ArmorEffectListener armorEffectListener = plugin.getArmorEffectListener();
+            if (armorEffectListener != null) {
+                if (configManager.isArmorEffectsEnabled()) {
+                    armorEffectListener.startTasks();
+                } else {
+                    armorEffectListener.stopAllTasks();
+                }
+            }
+
+            // 根据新配置启停睡觉加速任务
+            SleepSpeedupListener sleepSpeedupListener = plugin.getSleepSpeedupListener();
+            if (sleepSpeedupListener != null) {
+                if (configManager.isSleepSpeedupEnabled()) {
+                    sleepSpeedupListener.startTasks();
+                } else {
+                    sleepSpeedupListener.stopAllTasks();
+                }
+            }
+
             // 显示所有玩法当前状态
             sender.sendMessage(ChatColor.AQUA + "当前玩法状态:");
             sender.sendMessage(ChatColor.YELLOW + "  ▶ 火焰弹玩法: " +
@@ -146,6 +177,20 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
                     (configManager.isLoveEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
             sender.sendMessage(ChatColor.YELLOW + "  ▶ 头颅获取玩法: " +
                     (configManager.isHeadEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+            sender.sendMessage(ChatColor.YELLOW + "  ▶ 电梯告示牌玩法: " +
+                    (configManager.isElevatorEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+            sender.sendMessage(ChatColor.YELLOW + "  ▶ 护甲药水效果玩法: " +
+                    (configManager.isArmorEffectsEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+            sender.sendMessage(ChatColor.YELLOW + "  ▶ 鞘翅玩法: " +
+                    (configManager.isElytraEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+            sender.sendMessage(ChatColor.YELLOW + "  ▶ 睡觉加速玩法: " +
+                    (configManager.isSleepSpeedupEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+            sender.sendMessage(ChatColor.YELLOW + "  ▶ 图腾增强玩法: " +
+                    (configManager.isTotemEnhanceEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+            sender.sendMessage(ChatColor.YELLOW + "  ▶ 拆解台玩法: " +
+                    (configManager.isScavengerEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+            sender.sendMessage(ChatColor.YELLOW + "  ▶ 坐下玩法: " +
+                    (configManager.isSitEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
             return true;
         } catch (Exception e) {
             sender.sendMessage(ChatColor.RED + "✗ 配置文件加载失败！请检查配置文件格式是否正确。");
@@ -194,6 +239,7 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             plugin.getConfig().set("gameplay.substitute_totem.enabled", newState);
             plugin.saveConfig();
             configManager.loadConfig();
+            plugin.syncSubstituteTotemRecipe();
             sender.sendMessage(ChatColor.GREEN + "✓ 替死图腾玩法已" + (newState ? "启用" : "禁用") + "！");
             return true;
         }
@@ -205,10 +251,12 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             plugin.saveConfig();
             configManager.loadConfig();
             EffectListener effectListener = plugin.getEffectListener();
-            if (newState) {
-                effectListener.startTasksForExistingPlayers();
-            } else {
-                effectListener.stopAllTasks();
+            if (effectListener != null) {
+                if (newState) {
+                    effectListener.startTasksForExistingPlayers();
+                } else {
+                    effectListener.stopAllTasks();
+                }
             }
             sender.sendMessage(ChatColor.GREEN + "✓ 效果绑定玩法已" + (newState ? "启用" : "禁用") + "！");
             return true;
@@ -231,10 +279,12 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             plugin.saveConfig();
             configManager.loadConfig();
             LoveListener loveListener = plugin.getLoveListener();
-            if (newState) {
-                loveListener.startTasks();
-            } else {
-                loveListener.stopTasks();
+            if (loveListener != null) {
+                if (newState) {
+                    loveListener.startTasks();
+                } else {
+                    loveListener.stopTasks();
+                }
             }
             sender.sendMessage(ChatColor.GREEN + "✓ 贴贴玩法已" + (newState ? "启用" : "禁用") + "！");
             return true;
@@ -247,6 +297,88 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             plugin.saveConfig();
             configManager.loadConfig();
             sender.sendMessage(ChatColor.GREEN + "✓ 头颅获取玩法已" + (newState ? "启用" : "禁用") + "！");
+            return true;
+        }
+
+        if (feature.equals("elevator")) {
+            boolean newState = !configManager.isElevatorEnabled();
+            plugin.getConfig().set("gameplay.elevator.enabled", newState);
+            plugin.saveConfig();
+            configManager.loadConfig();
+            sender.sendMessage(ChatColor.GREEN + "✓ 电梯告示牌玩法已" + (newState ? "启用" : "禁用") + "！");
+            return true;
+        }
+
+        if (feature.equals("armor_effects")) {
+            boolean newState = !configManager.isArmorEffectsEnabled();
+            plugin.getConfig().set("gameplay.armor_effects.enabled", newState);
+            plugin.saveConfig();
+            configManager.loadConfig();
+            ArmorEffectListener armorEffectListener = plugin.getArmorEffectListener();
+            if (armorEffectListener != null) {
+                if (newState) {
+                    armorEffectListener.startTasks();
+                } else {
+                    armorEffectListener.stopAllTasks();
+                }
+            }
+            sender.sendMessage(ChatColor.GREEN + "✓ 护甲药水效果玩法已" + (newState ? "启用" : "禁用") + "！");
+            return true;
+        }
+
+        if (feature.equals("elytra")) {
+            boolean newState = !configManager.isElytraEnabled();
+            plugin.getConfig().set("gameplay.elytra.enabled", newState);
+            plugin.saveConfig();
+            configManager.loadConfig();
+            sender.sendMessage(ChatColor.GREEN + "✓ 鞘翅玩法已" + (newState ? "启用" : "禁用") + "！");
+            return true;
+        }
+
+        if (feature.equals("sleep_speedup")) {
+            boolean newState = !configManager.isSleepSpeedupEnabled();
+            plugin.getConfig().set("gameplay.sleep_speedup.enabled", newState);
+            plugin.saveConfig();
+            configManager.loadConfig();
+            SleepSpeedupListener sleepSpeedupListener = plugin.getSleepSpeedupListener();
+            if (sleepSpeedupListener != null) {
+                if (newState) {
+                    sleepSpeedupListener.startTasks();
+                } else {
+                    sleepSpeedupListener.stopAllTasks();
+                }
+            }
+            sender.sendMessage(ChatColor.GREEN + "✓ 睡觉加速玩法已" + (newState ? "启用" : "禁用") + "！");
+            return true;
+        }
+
+        if (feature.equals("totem_enhance")) {
+            boolean newState = !configManager.isTotemEnhanceEnabled();
+            plugin.getConfig().set("gameplay.totem_enhance.enabled", newState);
+            plugin.saveConfig();
+            configManager.loadConfig();
+            sender.sendMessage(ChatColor.GREEN + "✓ 图腾增强玩法已" + (newState ? "启用" : "禁用") + "！");
+            return true;
+        }
+
+        if (feature.equals("scavenger")) {
+            boolean newState = !configManager.isScavengerEnabled();
+            plugin.getConfig().set("gameplay.scavenger.enabled", newState);
+            plugin.saveConfig();
+            configManager.loadConfig();
+            sender.sendMessage(ChatColor.GREEN + "✓ 拆解台玩法已" + (newState ? "启用" : "禁用") + "！");
+            return true;
+        }
+
+        if (feature.equals("sit")) {
+            boolean newState = !configManager.isSitEnabled();
+            if (!newState && plugin.getSitListener() != null) {
+                plugin.getSitListener().cleanupAll();
+            }
+            plugin.getConfig().set("gameplay.sit.enabled", newState);
+            plugin.saveConfig();
+            configManager.loadConfig();
+            sender.sendMessage(ChatColor.GREEN + "✓ 坐下玩法已" + (newState ? "启用" : "禁用") + "！");
             return true;
         }
 
@@ -276,7 +408,7 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         }
 
         ItemStack totem = SubstituteTotemManager.getInstance().createSubstituteTotem();
-        player.getInventory().addItem(totem);
+        giveItem(player, totem);
         player.sendMessage(ChatColor.GREEN + "已获得替死图腾！");
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.0f);
         return true;
@@ -303,7 +435,7 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         }
 
         ItemStack apple = EmperorAppleManager.getInstance().createEmperorApple();
-        player.getInventory().addItem(apple);
+        giveItem(player, apple);
         player.sendMessage(ChatColor.GOLD + "已获得君临天下！");
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.0f);
         return true;
@@ -344,6 +476,9 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             player.sendMessage(ChatColor.RED + "无效的药水效果名称: " + effectName);
             return true;
         }
+        if (configManager.isEffectBlacklisted(effectType)) {
+            player.sendMessage(ChatColor.YELLOW + "提示: 该效果在黑名单中，绑定后不会生效。");
+        }
 
         int amplifier = 0;
         if (args.length >= 3) {
@@ -366,8 +501,130 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        player.getInventory().addItem(potionPaper);
+        giveItem(player, potionPaper);
         player.sendMessage(ChatColor.GREEN + "已获得药水纸: " + ChatColor.WHITE + getEffectDisplayName(effectType) + " " + getEffectRomanLevel(amplifier));
+        return true;
+    }
+
+    /**
+     * 为手持护甲绑定/清除/查看药水效果
+     * - armorEffect <效果> [等级]
+     * - armorEffect clear
+     * - armorEffect list
+     */
+    private boolean handleArmorEffect(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(ChatColor.RED + "该命令只能由玩家执行！");
+            return true;
+        }
+        if (!configManager.isArmorEffectsEnabled()) {
+            player.sendMessage(ChatColor.RED + "护甲药水效果玩法已被禁用！");
+            return true;
+        }
+        if (!player.hasPermission("armoreffect.bind")) {
+            player.sendMessage(ChatColor.RED + "你没有权限执行此命令！");
+            return true;
+        }
+
+        ItemStack item = player.getInventory().getItemInMainHand();
+        if (item == null || item.getType().isAir()) {
+            player.sendMessage(ChatColor.RED + "请手持一件护甲!");
+            return true;
+        }
+
+        if (args.length >= 2 && args[1].equalsIgnoreCase("clear")) {
+            if (ArmorEffectData.clearEffects(item)) {
+                player.getInventory().setItemInMainHand(item);
+                player.sendMessage(ChatColor.GREEN + "已清除该护甲的所有药水效果!");
+            } else {
+                player.sendMessage(ChatColor.YELLOW + "该护甲没有绑定任何效果。");
+            }
+            return true;
+        }
+
+        if (args.length >= 2 && args[1].equalsIgnoreCase("list")) {
+            List<PotionEffect> boundEffects = ArmorEffectData.getBoundEffects(item);
+            if (boundEffects == null || boundEffects.isEmpty()) {
+                player.sendMessage(ChatColor.YELLOW + "该护甲没有绑定任何效果。");
+                return true;
+            }
+            player.sendMessage(ChatColor.YELLOW + "该护甲共绑定 " + ChatColor.WHITE + boundEffects.size() + ChatColor.YELLOW + " 个效果:");
+            for (PotionEffect e : boundEffects) {
+                player.sendMessage("  " + ChatColor.GRAY + "- " + getEffectDisplayName(e.getType()) + " " + getEffectRomanLevel(e.getAmplifier()));
+            }
+            return true;
+        }
+
+        if (args.length < 2) {
+            player.sendMessage(ChatColor.RED + "用法: /specialgameplay armorEffect <药水效果名称> [等级]");
+            player.sendMessage(ChatColor.RED + "子命令: clear - 清除效果, list - 查看效果");
+            return true;
+        }
+
+        if (!ArmorEffectData.isArmor(item)) {
+            player.sendMessage(ChatColor.RED + "手持的物品不是护甲！");
+            return true;
+        }
+
+        String effectName = args[1].toLowerCase();
+        PotionEffectType effectType = PotionEffectType.getByKey(org.bukkit.NamespacedKey.fromString(effectName));
+        if (effectType == null) {
+            effectType = PotionEffectType.getByKey(org.bukkit.NamespacedKey.fromString("minecraft:" + effectName));
+        }
+        if (effectType == null) {
+            player.sendMessage(ChatColor.RED + "无效的药水效果名称: " + effectName);
+            return true;
+        }
+        if (configManager.isArmorEffectBlacklisted(effectType)) {
+            player.sendMessage(ChatColor.YELLOW + "提示: 该效果在黑名单中，绑定后不会生效。");
+        }
+
+        int amplifier = 0;
+        if (args.length >= 3) {
+            try {
+                amplifier = Integer.parseInt(args[2]) - 1;
+                if (amplifier < 0 || amplifier > 255) {
+                    player.sendMessage(ChatColor.RED + "等级必须在1-256之间!");
+                    return true;
+                }
+            } catch (NumberFormatException e) {
+                player.sendMessage(ChatColor.RED + "无效的等级: " + args[2]);
+                return true;
+            }
+        }
+
+        PotionEffect effect = new PotionEffect(effectType, configManager.getArmorEffectDurationTicks(),
+                amplifier, false, false, true);
+        ItemStack boundItem = ArmorEffectData.bindEffect(item, effect);
+        if (boundItem != null) {
+            player.getInventory().setItemInMainHand(boundItem);
+            player.sendMessage(ChatColor.GREEN + "成功为护甲绑定效果: " + ChatColor.WHITE
+                    + getEffectDisplayName(effectType) + " " + getEffectRomanLevel(amplifier));
+        } else {
+            player.sendMessage(ChatColor.RED + "绑定失败!");
+        }
+        return true;
+    }
+
+    /**
+     * 打开拆解台
+     */
+    private boolean handleScavenge(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(ChatColor.RED + "该命令只能由玩家执行！");
+            return true;
+        }
+        if (!player.hasPermission("specialgameplay.scavenger.use")) {
+            player.sendMessage(ChatColor.RED + "你没有权限使用拆解台！");
+            return true;
+        }
+        if (!configManager.isScavengerEnabled()) {
+            player.sendMessage(ChatColor.RED + "拆解台玩法已被禁用！");
+            return true;
+        }
+        if (plugin.getScavengerListener() != null) {
+            plugin.getScavengerListener().openGui(player);
+        }
         return true;
     }
 
@@ -396,7 +653,7 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         // 未指定玩家名：获取自己的头颅
         if (args.length < 2) {
             ItemStack head = PlayerHeadManager.createPlayerHead(player);
-            player.getInventory().addItem(head);
+            giveItem(player, head);
             player.sendMessage(ChatColor.GREEN + "已获得你的头颅！");
             player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.0f);
             return true;
@@ -415,7 +672,7 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         }
 
         ItemStack head = PlayerHeadManager.createPlayerHead(owner);
-        player.getInventory().addItem(head);
+        giveItem(player, head);
         player.sendMessage(ChatColor.GREEN + "已获得 " + ChatColor.WHITE + owner.getName() + ChatColor.GREEN + " 的头颅！");
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.0f);
         return true;
@@ -508,6 +765,9 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             player.sendMessage(ChatColor.RED + "可用效果示例: speed, strength, regeneration, jump_boost, invisibility");
             return true;
         }
+        if (configManager.isEffectBlacklisted(effectType)) {
+            player.sendMessage(ChatColor.YELLOW + "提示: 该效果在黑名单中，绑定后不会生效。");
+        }
 
         // 解析等级（默认为1）
         int amplifier = 0; // 0表示等级I, 1表示等级II
@@ -552,6 +812,16 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         return true;
     }
 
+    private void giveItem(Player player, ItemStack item) {
+        if (item == null) {
+            return;
+        }
+        java.util.Map<Integer, ItemStack> leftover = player.getInventory().addItem(item);
+        for (ItemStack left : leftover.values()) {
+            player.getWorld().dropItemNaturally(player.getLocation(), left);
+        }
+    }
+
     private void sendHelpMessage(CommandSender sender) {
         sender.sendMessage(ChatColor.GOLD + "=== SpecialGameplay 命令帮助 ===");
         sender.sendMessage(ChatColor.YELLOW + "/specialgameplay reload " + ChatColor.WHITE + "- 重新加载配置文件");
@@ -562,9 +832,11 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         sender.sendMessage(ChatColor.YELLOW + "/specialgameplay bindEffect <效果> [等级] " + ChatColor.WHITE + "- 为手持物品绑定效果");
         sender.sendMessage(ChatColor.YELLOW + "/specialgameplay bindEffect clear|list " + ChatColor.WHITE + "- 清除/查看绑定效果");
         sender.sendMessage(ChatColor.YELLOW + "/specialgameplay potionpaper <效果> [等级] " + ChatColor.WHITE + "- 获得一张药水纸");
+        sender.sendMessage(ChatColor.YELLOW + "/specialgameplay armorEffect <效果> [等级] | clear | list " + ChatColor.WHITE + "- 为手持护甲绑定/清除/查看效果");
+        sender.sendMessage(ChatColor.YELLOW + "/specialgameplay scavenge " + ChatColor.WHITE + "- 打开拆解台");
         sender.sendMessage(ChatColor.YELLOW + "/specialgameplay head [玩家名] " + ChatColor.WHITE + "- 获取玩家头颅（管理员）");
         sender.sendMessage(ChatColor.GRAY + "可用玩法: " + String.join(", ", FEATURES));
-        sender.sendMessage(ChatColor.GRAY + "权限节点: specialgameplay.admin / substitutetotem.get / emperorapple.get / bigeffect.bind");
+        sender.sendMessage(ChatColor.GRAY + "权限节点: specialgameplay.admin / substitutetotem.get / emperorapple.get / bigeffect.bind / armoreffect.bind / specialgameplay.scavenger.use");
     }
 
     @Override
@@ -574,7 +846,7 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         if (args.length == 1) {
             // 第一级命令补全
             String input = args[0].toLowerCase();
-            for (String sub : Arrays.asList("reload", "status", "toggle", "st", "gap", "bindEffect", "potionpaper", "head")) {
+            for (String sub : Arrays.asList("reload", "status", "toggle", "st", "gap", "bindEffect", "potionpaper", "armorEffect", "scavenge", "head")) {
                 if (sub.toLowerCase().startsWith(input)) {
                     completions.add(sub);
                 }
@@ -613,6 +885,20 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             }
         } else if (args.length == 3 && args[0].equalsIgnoreCase("potionpaper")) {
             // 补全等级
+            completions.addAll(LEVEL_SUGGESTIONS);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("armorEffect")) {
+            String input = args[1].toLowerCase();
+            for (String effect : ALL_EFFECTS) {
+                if (effect.toLowerCase().startsWith(input)) {
+                    completions.add(effect);
+                }
+            }
+            for (String sub : BIND_SUBCOMMANDS) {
+                if (sub.startsWith(input)) {
+                    completions.add(sub);
+                }
+            }
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("armorEffect")) {
             completions.addAll(LEVEL_SUGGESTIONS);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("head")) {
             // 补全在线玩家名
@@ -704,6 +990,68 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             sender.sendMessage(ChatColor.YELLOW + "  持续靠近时长: " + ChatColor.WHITE + configManager.getLoveDurationSeconds() + " 秒");
             sender.sendMessage(ChatColor.YELLOW + "  检查间隔: " + ChatColor.WHITE + configManager.getLoveCheckInterval() + " ticks");
             sender.sendMessage(ChatColor.YELLOW + "  旁观者模式: " + ChatColor.WHITE + "不参与贴贴");
+        }
+
+        // 电梯告示牌状态
+        sender.sendMessage(ChatColor.YELLOW + "电梯告示牌玩法: " +
+                (configManager.isElevatorEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+        if (configManager.isElevatorEnabled()) {
+            sender.sendMessage(ChatColor.YELLOW + "  冷却: " + ChatColor.WHITE + configManager.getElevatorCooldownMs() + " ms");
+            sender.sendMessage(ChatColor.YELLOW + "  最大搜索距离: " + ChatColor.WHITE + configManager.getElevatorMaxSearchDistance() + " 格");
+        }
+
+        // 护甲药水效果状态
+        sender.sendMessage(ChatColor.YELLOW + "护甲药水效果玩法: " +
+                (configManager.isArmorEffectsEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+        if (configManager.isArmorEffectsEnabled()) {
+            sender.sendMessage(ChatColor.YELLOW + "  效果持续时间: " + ChatColor.WHITE + configManager.getArmorEffectDurationTicks() + " ticks");
+            sender.sendMessage(ChatColor.YELLOW + "  刷新间隔: " + ChatColor.WHITE + configManager.getArmorEffectRefreshIntervalTicks() + " ticks");
+        }
+
+        // 鞘翅状态
+        sender.sendMessage(ChatColor.YELLOW + "鞘翅玩法: " +
+                (configManager.isElytraEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+        if (configManager.isElytraEnabled()) {
+            sender.sendMessage(ChatColor.YELLOW + "  弹射: " + (configManager.isElytraLaunchEnabled() ? ChatColor.GREEN + "✓" : ChatColor.RED + "✗")
+                    + ChatColor.YELLOW + "  推进: " + (configManager.isElytraBoostEnabled() ? ChatColor.GREEN + "✓" : ChatColor.RED + "✗"));
+            sender.sendMessage(ChatColor.YELLOW + "  最大速度: " + ChatColor.WHITE + configManager.getElytraMaxSpeed());
+        }
+
+        // 睡觉加速状态
+        sender.sendMessage(ChatColor.YELLOW + "睡觉加速玩法: " +
+                (configManager.isSleepSpeedupEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+        if (configManager.isSleepSpeedupEnabled()) {
+            sender.sendMessage(ChatColor.YELLOW + "  基础加速速度: " + ChatColor.WHITE + configManager.getSleepSpeedupBaseSpeed());
+            sender.sendMessage(ChatColor.YELLOW + "  夜晚开始时间: " + ChatColor.WHITE + configManager.getSleepSpeedupNightStartsAt() + " ticks");
+        }
+
+        // 图腾增强状态
+        sender.sendMessage(ChatColor.YELLOW + "图腾增强玩法: " +
+                (configManager.isTotemEnhanceEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+        if (configManager.isTotemEnhanceEnabled()) {
+            sender.sendMessage(ChatColor.YELLOW + "  背包触发: " + (configManager.isTotemRemoveFromInventory() ? ChatColor.GREEN + "✓" : ChatColor.RED + "✗")
+                    + ChatColor.YELLOW + "  冷却: " + ChatColor.WHITE + configManager.getTotemCooldownSeconds() + " 秒");
+            sender.sendMessage(ChatColor.YELLOW + "  预激活: " + (configManager.isTotemWarmupEnabled() ? ChatColor.GREEN + "✓ " + configManager.getTotemWarmupSeconds() + " 秒" : ChatColor.RED + "✗")
+                    + ChatColor.YELLOW + "  虚空保护: " + (configManager.isTotemProtectFromVoid() ? ChatColor.GREEN + "✓" : ChatColor.RED + "✗"));
+        }
+
+        // 拆解台状态
+        sender.sendMessage(ChatColor.YELLOW + "拆解台玩法: " +
+                (configManager.isScavengerEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+        if (configManager.isScavengerEnabled()) {
+            sender.sendMessage(ChatColor.YELLOW + "  材料返还率: " + ChatColor.WHITE + String.format("%.0f%%", configManager.getScavengerIngredientReturnChance() * 100));
+            sender.sendMessage(ChatColor.YELLOW + "  损坏基准率: " + ChatColor.WHITE + String.format("%.0f%%", configManager.getScavengerItemBreakChanceBase() * 100));
+        }
+
+        // 坐下玩法状态
+        sender.sendMessage(ChatColor.YELLOW + "坐下玩法: " +
+                (configManager.isSitEnabled() ? ChatColor.GREEN + "✓ 启用" : ChatColor.RED + "✗ 禁用"));
+        if (configManager.isSitEnabled()) {
+            sender.sendMessage(ChatColor.YELLOW + "  台阶: " + (configManager.isSitAllowStairs() ? ChatColor.GREEN + "✓" : ChatColor.RED + "✗")
+                    + ChatColor.YELLOW + "  半砖: " + (configManager.isSitAllowSlabs() ? ChatColor.GREEN + "✓" : ChatColor.RED + "✗")
+                    + ChatColor.YELLOW + "  地毯: " + (configManager.isSitAllowCarpets() ? ChatColor.GREEN + "✓" : ChatColor.RED + "✗")
+                    + ChatColor.YELLOW + "  床: " + (configManager.isSitAllowBeds() ? ChatColor.GREEN + "✓" : ChatColor.RED + "✗"));
+            sender.sendMessage(ChatColor.YELLOW + "  最大距离: " + ChatColor.WHITE + configManager.getSitMaxRange() + " 格");
         }
 
         // 头颅获取状态

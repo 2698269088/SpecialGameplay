@@ -78,6 +78,10 @@ public class DatabaseManager {
      * 创建数据库表
      */
     private void createTables() {
+        if (connection == null) {
+            plugin.getLogger().severe("数据库未连接，跳过建表！");
+            return;
+        }
         String createItemsTable = """
             CREATE TABLE IF NOT EXISTS items (
                 item_id TEXT PRIMARY KEY,
@@ -96,21 +100,28 @@ public class DatabaseManager {
         }
     }
 
+    private boolean isConnected() {
+        return connection != null;
+    }
+
     /**
      * 生成唯一物品ID
      */
     public String generateItemId(ItemType type) {
         String prefix = type == ItemType.SUBSTITUTE_TOTEM ? "ST" : "GA";
-        return prefix + "_" + UUID.randomUUID().toString().substring(0, 8);
+        return prefix + "_" + UUID.randomUUID().toString().replace("-", "");
     }
 
     /**
-     * 注册物品到数据库
+     * 注册物品到数据库（如果已存在则忽略）
      */
-    public void registerItem(String itemId, ItemType type, int maxUses) {
-        String sql = "INSERT INTO items (item_id, item_type, max_uses, remaining_uses, created_at) VALUES (?, ?, ?, ?, ?)";
+    public void ensureRegistered(String itemId, ItemType type, int maxUses) {
+        String sql = "INSERT OR IGNORE INTO items (item_id, item_type, max_uses, remaining_uses, created_at) VALUES (?, ?, ?, ?, ?)";
 
         synchronized (dbLock) {
+            if (!isConnected()) {
+                return;
+            }
             try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
                 pstmt.setString(1, itemId);
                 pstmt.setString(2, type.name());
@@ -125,18 +136,28 @@ public class DatabaseManager {
     }
 
     /**
+     * 注册物品到数据库
+     */
+    public void registerItem(String itemId, ItemType type, int maxUses) {
+        ensureRegistered(itemId, type, maxUses);
+    }
+
+    /**
      * 检查物品是否有效（还有使用次数）
      */
     public boolean isValidItem(String itemId) {
         String sql = "SELECT remaining_uses FROM items WHERE item_id = ?";
 
         synchronized (dbLock) {
+            if (!isConnected()) {
+                return false;
+            }
             try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
                 pstmt.setString(1, itemId);
-                ResultSet rs = pstmt.executeQuery();
-
-                if (rs.next()) {
-                    return rs.getInt("remaining_uses") > 0;
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    if (rs.next()) {
+                        return rs.getInt("remaining_uses") > 0;
+                    }
                 }
             } catch (SQLException e) {
                 plugin.getLogger().severe("检查物品有效性失败: " + e.getMessage());
@@ -151,32 +172,15 @@ public class DatabaseManager {
      * @return 是否使用成功
      */
     public boolean useItem(String itemId) {
-        // 先检查当前剩余次数
-        String checkSql = "SELECT remaining_uses FROM items WHERE item_id = ?";
-        String updateSql = "UPDATE items SET remaining_uses = remaining_uses - 1 WHERE item_id = ?";
+        String updateSql = "UPDATE items SET remaining_uses = remaining_uses - 1 WHERE item_id = ? AND remaining_uses > 0";
 
         synchronized (dbLock) {
-            try {
-                // 检查次数
-                PreparedStatement checkStmt = connection.prepareStatement(checkSql);
-                checkStmt.setString(1, itemId);
-                ResultSet rs = checkStmt.executeQuery();
-
-                if (!rs.next()) {
-                    return false; // 物品不存在
-                }
-
-                int remaining = rs.getInt("remaining_uses");
-                if (remaining <= 0) {
-                    return false; // 没有使用次数了
-                }
-
-                // 更新次数
-                PreparedStatement updateStmt = connection.prepareStatement(updateSql);
-                updateStmt.setString(1, itemId);
-                updateStmt.executeUpdate();
-
-                return true;
+            if (!isConnected()) {
+                return false;
+            }
+            try (PreparedStatement pstmt = connection.prepareStatement(updateSql)) {
+                pstmt.setString(1, itemId);
+                return pstmt.executeUpdate() > 0;
             } catch (SQLException e) {
                 plugin.getLogger().severe("使用物品失败: " + e.getMessage());
                 return false;
@@ -191,12 +195,15 @@ public class DatabaseManager {
         String sql = "SELECT remaining_uses FROM items WHERE item_id = ?";
 
         synchronized (dbLock) {
+            if (!isConnected()) {
+                return 0;
+            }
             try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
                 pstmt.setString(1, itemId);
-                ResultSet rs = pstmt.executeQuery();
-
-                if (rs.next()) {
-                    return rs.getInt("remaining_uses");
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    if (rs.next()) {
+                        return rs.getInt("remaining_uses");
+                    }
                 }
             } catch (SQLException e) {
                 plugin.getLogger().severe("获取剩余使用次数失败: " + e.getMessage());
@@ -215,10 +222,12 @@ public class DatabaseManager {
                 connection.close();
                 plugin.getLogger().info("数据库连接已关闭！");
             }
-            // 置空单例，允许插件重新启用（onDisable -> onEnable）时重建连接
-            instance = null;
         } catch (SQLException e) {
             plugin.getLogger().severe("关闭数据库连接失败: " + e.getMessage());
+        } finally {
+            connection = null;
+            // 置空单例，允许插件重新启用（onDisable -> onEnable）时重建连接
+            instance = null;
         }
     }
 }

@@ -3,6 +3,7 @@ package top.mcocet.specialGameplay.utils;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.enchantments.Enchantment;
@@ -60,6 +61,13 @@ public class EmperorAppleManager {
     }
 
     /**
+     * 重置单例（插件禁用时调用，避免持有已关闭的数据库连接）
+     */
+    public static void reset() {
+        instance = null;
+    }
+
+    /**
      * 创建君临天下金苹果（使用独立配置的最大使用次数）
      */
     public ItemStack createEmperorApple() {
@@ -70,10 +78,9 @@ public class EmperorAppleManager {
         meta.displayName(Component.text("君临天下金苹果", NamedTextColor.YELLOW)
                 .decoration(TextDecoration.BOLD, true));
 
-        // 生成唯一物品ID并注册到数据库
-        int maxUses = plugin.getConfigManager().getEmperorAppleMaxUses();
+        // 生成唯一物品ID（首次使用时再懒注册到数据库）
         String itemId = databaseManager.generateItemId(DatabaseManager.ItemType.EMPEROR_APPLE);
-        databaseManager.registerItem(itemId, DatabaseManager.ItemType.EMPEROR_APPLE, maxUses);
+        int maxUses = plugin.getConfigManager().getEmperorAppleMaxUses();
 
         // 设置 Lore 描述
         List<Component> lore = new ArrayList<>();
@@ -98,6 +105,26 @@ public class EmperorAppleManager {
 
         apple.setItemMeta(meta);
         return apple;
+    }
+
+    /**
+     * 更新物品 Lore 中的剩余使用次数
+     */
+    public void updateRemainingUsesLore(ItemStack item, int remaining) {
+        if (item == null || !plugin.getConfigManager().isEmperorAppleShowRemainingUses()) {
+            return;
+        }
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return;
+        }
+        List<Component> lore = meta.hasLore() && meta.lore() != null
+                ? new ArrayList<>(meta.lore())
+                : new ArrayList<>();
+        lore.removeIf(line -> PlainTextComponentSerializer.plainText().serialize(line).startsWith("剩余使用次数:"));
+        lore.add(Component.text("剩余使用次数: " + remaining, NamedTextColor.YELLOW));
+        meta.lore(lore);
+        item.setItemMeta(meta);
     }
 
     /**
@@ -139,6 +166,8 @@ public class EmperorAppleManager {
         if (itemId == null) {
             return false;
         }
+        databaseManager.ensureRegistered(itemId, DatabaseManager.ItemType.EMPEROR_APPLE,
+                plugin.getConfigManager().getEmperorAppleMaxUses());
         return databaseManager.isValidItem(itemId);
     }
 
@@ -156,6 +185,8 @@ public class EmperorAppleManager {
         if (itemId == null) {
             return false;
         }
+        databaseManager.ensureRegistered(itemId, DatabaseManager.ItemType.EMPEROR_APPLE,
+                plugin.getConfigManager().getEmperorAppleMaxUses());
         return databaseManager.useItem(itemId);
     }
 
@@ -167,6 +198,8 @@ public class EmperorAppleManager {
         if (itemId == null) {
             return 0;
         }
+        databaseManager.ensureRegistered(itemId, DatabaseManager.ItemType.EMPEROR_APPLE,
+                plugin.getConfigManager().getEmperorAppleMaxUses());
         return databaseManager.getRemainingUses(itemId);
     }
 }

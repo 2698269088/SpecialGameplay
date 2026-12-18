@@ -3,11 +3,14 @@ package top.mcocet.specialGameplay.utils;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -43,7 +46,9 @@ public class SubstituteTotemManager {
     public static final NamespacedKey ITEM_ID_KEY = new NamespacedKey("substitutetotem", "item_id");
 
     // 替死图腾合成配方 Key，与原版插件一致
-    private static final NamespacedKey RECIPE_KEY = new NamespacedKey("substitutetotem", "substitute_totem_recipe");
+    public static final NamespacedKey RECIPE_KEY = new NamespacedKey("substitutetotem", "substitute_totem_recipe");
+
+    private boolean recipeRegistered = false;
 
     private SubstituteTotemManager(SpecialGameplay plugin) {
         this.plugin = plugin;
@@ -68,9 +73,21 @@ public class SubstituteTotemManager {
     }
 
     /**
+     * 重置单例（插件禁用时调用，避免持有已关闭的数据库连接）
+     */
+    public static void reset() {
+        instance = null;
+    }
+
+    /**
      * 创建替死图腾物品（使用独立配置的最大使用次数）
      */
     public ItemStack createSubstituteTotem() {
+        String itemId = databaseManager.generateItemId(DatabaseManager.ItemType.SUBSTITUTE_TOTEM);
+        return buildTotem(itemId);
+    }
+
+    private ItemStack buildTotem(String itemId) {
         ItemStack totem = new ItemStack(Material.TOTEM_OF_UNDYING);
         ItemMeta meta = totem.getItemMeta();
 
@@ -78,10 +95,7 @@ public class SubstituteTotemManager {
         meta.displayName(Component.text("替死图腾", NamedTextColor.GOLD)
                 .decoration(TextDecoration.BOLD, true));
 
-        // 生成唯一物品ID并注册到数据库
         int maxUses = plugin.getConfigManager().getSubstituteTotemMaxUses();
-        String itemId = databaseManager.generateItemId(DatabaseManager.ItemType.SUBSTITUTE_TOTEM);
-        databaseManager.registerItem(itemId, DatabaseManager.ItemType.SUBSTITUTE_TOTEM, maxUses);
 
         // 设置 Lore 描述
         List<Component> lore = new ArrayList<>();
@@ -95,8 +109,10 @@ public class SubstituteTotemManager {
         // 添加客户端不可见的标识属性
         meta.getPersistentDataContainer().set(SUBSTITUTE_TOTEM_KEY, PersistentDataType.BYTE, (byte) 1);
 
-        // 添加物品唯一ID
-        meta.getPersistentDataContainer().set(ITEM_ID_KEY, PersistentDataType.STRING, itemId);
+        // 添加物品唯一ID（模板物品没有ID）
+        if (itemId != null) {
+            meta.getPersistentDataContainer().set(ITEM_ID_KEY, PersistentDataType.STRING, itemId);
+        }
 
         // 添加附魔以显示附魔光效（配合 HIDE_ENCHANTS 只显示光效不显示文字）
         meta.addEnchant(Enchantment.PROTECTION, 1, true);
@@ -115,6 +131,26 @@ public class SubstituteTotemManager {
     }
 
     /**
+     * 更新物品 Lore 中的剩余使用次数
+     */
+    public void updateRemainingUsesLore(ItemStack item, int remaining) {
+        if (item == null || !plugin.getConfigManager().isSubstituteTotemShowRemainingUses()) {
+            return;
+        }
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return;
+        }
+        List<Component> lore = meta.hasLore() && meta.lore() != null
+                ? new ArrayList<>(meta.lore())
+                : new ArrayList<>();
+        lore.removeIf(line -> PlainTextComponentSerializer.plainText().serialize(line).startsWith("剩余使用次数:"));
+        lore.add(Component.text("剩余使用次数: " + remaining, NamedTextColor.YELLOW));
+        meta.lore(lore);
+        item.setItemMeta(meta);
+    }
+
+    /**
      * 检查物品是否为替死图腾
      */
     public boolean isSubstituteTotem(ItemStack item) {
@@ -128,26 +164,6 @@ public class SubstituteTotemManager {
         }
 
         return meta.getPersistentDataContainer().has(SUBSTITUTE_TOTEM_KEY, PersistentDataType.BYTE);
-    }
-
-    /**
-     * 注册替死图腾的合成配方（4个下界之星围绕1个不死图腾）
-     */
-    public void registerRecipe() {
-        ShapedRecipe recipe = new ShapedRecipe(RECIPE_KEY, createSubstituteTotem());
-        // N = 下界之星 (NETHER_STAR)
-        // T = 不死图腾 (TOTEM_OF_UNDYING)
-        recipe.shape(
-                " N ",
-                "NTN",
-                " N "
-        );
-
-        recipe.setIngredient('N', Material.NETHER_STAR);
-        recipe.setIngredient('T', Material.TOTEM_OF_UNDYING);
-
-        plugin.getServer().addRecipe(recipe);
-        plugin.getLogger().info("已注册替死图腾合成配方！");
     }
 
     /**
@@ -177,6 +193,8 @@ public class SubstituteTotemManager {
         if (itemId == null) {
             return false;
         }
+        databaseManager.ensureRegistered(itemId, DatabaseManager.ItemType.SUBSTITUTE_TOTEM,
+                plugin.getConfigManager().getSubstituteTotemMaxUses());
         return databaseManager.isValidItem(itemId);
     }
 
@@ -194,6 +212,8 @@ public class SubstituteTotemManager {
         if (itemId == null) {
             return false;
         }
+        databaseManager.ensureRegistered(itemId, DatabaseManager.ItemType.SUBSTITUTE_TOTEM,
+                plugin.getConfigManager().getSubstituteTotemMaxUses());
         return databaseManager.useItem(itemId);
     }
 
@@ -205,6 +225,53 @@ public class SubstituteTotemManager {
         if (itemId == null) {
             return 0;
         }
+        databaseManager.ensureRegistered(itemId, DatabaseManager.ItemType.SUBSTITUTE_TOTEM,
+                plugin.getConfigManager().getSubstituteTotemMaxUses());
         return databaseManager.getRemainingUses(itemId);
+    }
+
+    /**
+     * 检查配方是否为本插件的替死图腾配方
+     */
+    public static boolean isSubstituteTotemRecipe(Recipe recipe) {
+        return recipe instanceof Keyed keyed && RECIPE_KEY.equals(keyed.getKey());
+    }
+
+    /**
+     * 注册替死图腾的合成配方（4个下界之星围绕1个不死图腾）
+     * 每次重复调用不会产生重复配方。
+     */
+    public void registerRecipe() {
+        if (recipeRegistered) {
+            return;
+        }
+        // 模板结果；实际合成时由 PrepareItemCraftEvent 替换为独立 ID 的新图腾
+        ShapedRecipe recipe = new ShapedRecipe(RECIPE_KEY, buildTotem(null));
+        // N = 下界之星 (NETHER_STAR)
+        // T = 不死图腾 (TOTEM_OF_UNDYING)
+        recipe.shape(
+                " N ",
+                "NTN",
+                " N "
+        );
+
+        recipe.setIngredient('N', Material.NETHER_STAR);
+        recipe.setIngredient('T', Material.TOTEM_OF_UNDYING);
+
+        plugin.getServer().addRecipe(recipe);
+        recipeRegistered = true;
+        plugin.getLogger().info("已注册替死图腾合成配方！");
+    }
+
+    /**
+     * 注销替死图腾合成配方
+     */
+    public void unregisterRecipe() {
+        if (!recipeRegistered) {
+            return;
+        }
+        plugin.getServer().removeRecipe(RECIPE_KEY);
+        recipeRegistered = false;
+        plugin.getLogger().info("已注销替死图腾合成配方！");
     }
 }

@@ -10,23 +10,30 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.util.Vector;
 import top.mcocet.specialGameplay.SpecialGameplay;
 import top.mcocet.specialGameplay.config.ConfigManager;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class FireballLaunchListener implements Listener {
 
+    private static final String FIREBALL_META = "specialgameplay_fireball";
+
+    private final SpecialGameplay plugin;
     private final ConfigManager configManager;
-    private final Map<UUID, Long> cooldownMap = new HashMap<>();
+    private final Map<UUID, Long> cooldownMap = new ConcurrentHashMap<>();
 
     public FireballLaunchListener() {
-        this.configManager = SpecialGameplay.getInstance().getConfigManager();
+        this.plugin = SpecialGameplay.getInstance();
+        this.configManager = plugin.getConfigManager();
     }
 
     @EventHandler(priority = EventPriority.NORMAL)
@@ -51,6 +58,8 @@ public class FireballLaunchListener implements Listener {
 
         // 检查冷却
         if (isOnCooldown(player)) {
+            // 冷却期间必须取消事件，避免原版火焰弹绕过冷却
+            event.setCancelled(true);
             // 是否静默冷却（false 时提示剩余冷却时间）
             if (!configManager.isFireballSilentCooldown()) {
                 player.sendMessage(org.bukkit.ChatColor.RED + "火焰弹正在冷却中，请稍后再试！");
@@ -87,20 +96,15 @@ public class FireballLaunchListener implements Listener {
                 SmallFireball.class
         );
 
-        // 设置发射者和属性
+        // 设置发射者、方向、速度
         fireball.setShooter(player);
         fireball.setDirection(direction);
+        fireball.setIsIncendiary(true);
+        fireball.setMetadata(FIREBALL_META, new FixedMetadataValue(plugin, true));
 
         // 设置速度
         double speed = configManager.getFireballSpeed();
         fireball.setVelocity(direction.multiply(speed));
-
-        // 设置伤害（如果有API支持）
-        try {
-            fireball.setYield((float) configManager.getFireballDamage());
-        } catch (Exception e) {
-            // 如果版本不支持设置伤害，则跳过
-        }
 
         // 播放火焰发射音效
         if (configManager.isFireballPlaySound()) {
@@ -113,6 +117,25 @@ public class FireballLaunchListener implements Listener {
                     player.getEyeLocation().add(direction.clone().multiply(0.5)),
                     10, 0.1, 0.1, 0.1, 0.02);
         }
+    }
+
+    /**
+     * 小火焰弹本身没有爆炸伤害，命中时按配置修正伤害
+     */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFireballDamage(EntityDamageByEntityEvent event) {
+        if (!configManager.isFireballEnabled()) {
+            return;
+        }
+        if (!event.getDamager().hasMetadata(FIREBALL_META)) {
+            return;
+        }
+        event.setDamage(Math.max(0.0, configManager.getFireballDamage()));
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        cooldownMap.remove(event.getPlayer().getUniqueId());
     }
 
     private void playFireballSound(Player player) {
@@ -147,11 +170,11 @@ public class FireballLaunchListener implements Listener {
 
     private boolean isOnCooldown(Player player) {
         UUID uuid = player.getUniqueId();
-        if (!cooldownMap.containsKey(uuid)) {
+        Long lastUse = cooldownMap.get(uuid);
+        if (lastUse == null) {
             return false;
         }
 
-        long lastUse = cooldownMap.get(uuid);
         long currentTime = System.currentTimeMillis();
         int cooldownTicks = configManager.getFireballCooldown();
         long cooldownMillis = cooldownTicks * 50L; // 转换ticks为毫秒

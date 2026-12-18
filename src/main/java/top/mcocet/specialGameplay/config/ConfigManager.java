@@ -1,5 +1,7 @@
 package top.mcocet.specialGameplay.config;
 
+import org.bukkit.ChatColor;
+import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -77,6 +79,86 @@ public class ConfigManager {
 
     // 头颅获取配置
     private boolean headEnabled;
+
+    // 电梯告示牌配置
+    private boolean elevatorEnabled;
+    private List<String> elevatorIndicators = new ArrayList<>();
+    private long elevatorCooldownMs;
+    private int elevatorMaxSearchDistance;
+    private boolean elevatorPlaySound;
+    private boolean elevatorShowParticles;
+
+    // 护甲药水效果配置
+    private boolean armorEffectsEnabled;
+    private int armorEffectDurationTicks;
+    private int armorEffectRefreshIntervalTicks;
+    private int armorEffectRefreshThresholdTicks;
+    private boolean armorEffectShowParticles;
+    private List<String> armorEffectBlacklist = new ArrayList<>();
+
+    // 鞘翅玩法配置
+    private boolean elytraEnabled;
+    private boolean elytraLaunchEnabled;
+    private Material elytraLaunchItem;
+    private int elytraLaunchChargeMs;
+    private double elytraLaunchPower;
+    private boolean elytraBoostEnabled;
+    private Material elytraBoostItem;
+    private int elytraBoostExpCost;
+    private double elytraBoostMultiplier;
+    private double elytraSuperBoostMultiplier;
+    private double elytraMaxSpeed;
+    private boolean elytraConsumeItem;
+    private boolean elytraShowSpeedActionbar;
+    private int elytraSpeedActionbarIntervalTicks;
+
+    // 睡觉加速配置
+    private boolean sleepSpeedupEnabled;
+    private List<String> sleepSpeedupWorlds = new ArrayList<>();
+    private boolean sleepSpeedupOnlyDuringNight;
+    private int sleepSpeedupNightStartsAt;
+    private String sleepSpeedupMinSleepers;
+    private int sleepSpeedupBaseSpeed;
+    private int sleepSpeedupMinSpeed;
+    private boolean sleepSpeedupInform;
+    private int sleepSpeedupInformDelaySeconds;
+
+    // 图腾增强配置
+    private boolean totemEnhanceEnabled;
+    private boolean totemRemoveFromInventory;
+    private boolean totemRequirePermission;
+    private int totemCooldownSeconds;
+    private boolean totemWarmupEnabled;
+    private int totemWarmupSeconds;
+    private boolean totemProtectFromVoid;
+    private List<String> totemDisabledWorlds = new ArrayList<>();
+    private int totemEffectRegenerationSeconds;
+    private int totemEffectAbsorptionSeconds;
+    private int totemEffectFireResistanceSeconds;
+
+    // 坐下玩法配置
+    private boolean sitEnabled;
+    private boolean sitAllowStairs;
+    private boolean sitAllowSlabs;
+    private boolean sitAllowCarpets;
+    private boolean sitAllowBeds;
+    private boolean sitRequireEmptyHand;
+    private double sitMaxRange;
+    private boolean sitRemoveOnDamage;
+
+    // 拆解/提取附魔配置
+    private boolean scavengerEnabled;
+    private double scavengerIngredientReturnChance;
+    private double scavengerItemBreakChanceBase;
+    private double scavengerItemBreakChancePerEnchant;
+    private double scavengerItemBreakChancePerLevel;
+    private double scavengerItemBreakChanceMax;
+    private double scavengerEnchantFailChanceBase;
+    private double scavengerEnchantFailChancePerLevel;
+    private double scavengerEnchantFailChanceMax;
+    private double scavengerEnchantDowngradeChance;
+    private int scavengerExpCost;
+    private List<String> scavengerBlacklist = new ArrayList<>();
 
     public ConfigManager(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -168,6 +250,112 @@ public class ConfigManager {
 
         // 加载头颅获取配置
         headEnabled = config.getBoolean("gameplay.head.enabled", true);
+
+        // 加载电梯配置
+        elevatorEnabled = config.getBoolean("gameplay.elevator.enabled", true);
+        elevatorIndicators = config.getStringList("gameplay.elevator.indicators").stream()
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toList());
+        if (elevatorIndicators.isEmpty()) {
+            elevatorIndicators = new ArrayList<>(List.of("[Elevator]", "[电梯]"));
+        }
+        elevatorCooldownMs = Math.max(0L, config.getLong("gameplay.elevator.cooldown-ms", 500L));
+        elevatorMaxSearchDistance = Math.max(1, config.getInt("gameplay.elevator.max-search-distance", 256));
+        elevatorPlaySound = config.getBoolean("gameplay.elevator.play-sound", true);
+        elevatorShowParticles = config.getBoolean("gameplay.elevator.show-particles", true);
+
+        // 加载护甲药水效果配置
+        armorEffectsEnabled = config.getBoolean("gameplay.armor_effects.enabled", true);
+        armorEffectDurationTicks = Math.max(1, config.getInt("gameplay.armor_effects.effect-duration-ticks", 200));
+        armorEffectRefreshIntervalTicks = Math.max(1, config.getInt("gameplay.armor_effects.refresh-interval-ticks", 100));
+        armorEffectRefreshThresholdTicks = Math.max(0, config.getInt("gameplay.armor_effects.refresh-threshold-ticks", 160));
+        armorEffectShowParticles = config.getBoolean("gameplay.armor_effects.show-particles", true);
+        armorEffectBlacklist = config.getStringList("gameplay.armor_effects.blacklist").stream()
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .map(String::toLowerCase)
+                .collect(Collectors.toList());
+
+        // 加载鞘翅玩法配置
+        elytraEnabled = config.getBoolean("gameplay.elytra.enabled", true);
+        elytraLaunchEnabled = config.getBoolean("gameplay.elytra.launch-enabled", true);
+        elytraLaunchItem = parseMaterial("gameplay.elytra.launch-item", Material.AIR);
+        elytraLaunchChargeMs = Math.max(0, config.getInt("gameplay.elytra.launch-charge-ms", 1000));
+        elytraLaunchPower = Math.max(0.1, config.getDouble("gameplay.elytra.launch-power", 1.5));
+        elytraBoostEnabled = config.getBoolean("gameplay.elytra.boost-enabled", true);
+        elytraBoostItem = parseMaterial("gameplay.elytra.boost-item", Material.FEATHER);
+        elytraBoostExpCost = Math.max(0, config.getInt("gameplay.elytra.boost-exp-cost", 1));
+        elytraBoostMultiplier = Math.max(0.1, config.getDouble("gameplay.elytra.boost-multiplier", 1.6));
+        elytraSuperBoostMultiplier = Math.max(0.1, config.getDouble("gameplay.elytra.super-boost-multiplier", 2.2));
+        elytraMaxSpeed = Math.max(0.1, config.getDouble("gameplay.elytra.max-speed", 2.5));
+        elytraConsumeItem = config.getBoolean("gameplay.elytra.consume-item", false);
+        elytraShowSpeedActionbar = config.getBoolean("gameplay.elytra.show-speed-actionbar", true);
+        elytraSpeedActionbarIntervalTicks = Math.max(1, config.getInt("gameplay.elytra.speed-actionbar-interval-ticks", 10));
+
+        // 加载睡觉加速配置
+        sleepSpeedupEnabled = config.getBoolean("gameplay.sleep_speedup.enabled", true);
+        sleepSpeedupWorlds = config.getStringList("gameplay.sleep_speedup.worlds").stream()
+                .map(s -> s.toLowerCase())
+                .collect(Collectors.toList());
+        sleepSpeedupOnlyDuringNight = config.getBoolean("gameplay.sleep_speedup.only-during-night", true);
+        sleepSpeedupNightStartsAt = Math.max(0, config.getInt("gameplay.sleep_speedup.night-starts-at", 12542));
+        sleepSpeedupMinSleepers = config.getString("gameplay.sleep_speedup.min-sleepers", "50%");
+        sleepSpeedupBaseSpeed = Math.max(1, config.getInt("gameplay.sleep_speedup.base-speed", 100));
+        sleepSpeedupMinSpeed = Math.max(1, config.getInt("gameplay.sleep_speedup.min-speed", 5));
+        sleepSpeedupInform = config.getBoolean("gameplay.sleep_speedup.inform", true);
+        sleepSpeedupInformDelaySeconds = Math.max(0, config.getInt("gameplay.sleep_speedup.inform-delay-seconds", 30));
+
+        // 加载图腾增强配置
+        totemEnhanceEnabled = config.getBoolean("gameplay.totem_enhance.enabled", true);
+        totemRemoveFromInventory = config.getBoolean("gameplay.totem_enhance.remove-from-inventory", true);
+        totemRequirePermission = config.getBoolean("gameplay.totem_enhance.require-permission", false);
+        totemCooldownSeconds = Math.max(0, config.getInt("gameplay.totem_enhance.cooldown-seconds", 30));
+        totemWarmupEnabled = config.getBoolean("gameplay.totem_enhance.warmup-enabled", true);
+        totemWarmupSeconds = Math.max(1, config.getInt("gameplay.totem_enhance.warmup-seconds", 10));
+        totemProtectFromVoid = config.getBoolean("gameplay.totem_enhance.protect-from-void", true);
+        totemDisabledWorlds = config.getStringList("gameplay.totem_enhance.disabled-worlds").stream()
+                .map(s -> s.toLowerCase())
+                .collect(Collectors.toList());
+        totemEffectRegenerationSeconds = Math.max(0, config.getInt("gameplay.totem_enhance.effects.regeneration-seconds", 45));
+        totemEffectAbsorptionSeconds = Math.max(0, config.getInt("gameplay.totem_enhance.effects.absorption-seconds", 10));
+        totemEffectFireResistanceSeconds = Math.max(0, config.getInt("gameplay.totem_enhance.effects.fire-resistance-seconds", 40));
+
+        // 加载坐下玩法配置
+        sitEnabled = config.getBoolean("gameplay.sit.enabled", true);
+        sitAllowStairs = config.getBoolean("gameplay.sit.allow-stairs", true);
+        sitAllowSlabs = config.getBoolean("gameplay.sit.allow-slabs", true);
+        sitAllowCarpets = config.getBoolean("gameplay.sit.allow-carpets", false);
+        sitAllowBeds = config.getBoolean("gameplay.sit.allow-beds", true);
+        sitRequireEmptyHand = config.getBoolean("gameplay.sit.require-empty-hand", true);
+        sitMaxRange = Math.max(1.0, config.getDouble("gameplay.sit.max-range", 4.0));
+        sitRemoveOnDamage = config.getBoolean("gameplay.sit.remove-on-damage", true);
+
+        // 加载拆解玩法配置
+        scavengerEnabled = config.getBoolean("gameplay.scavenger.enabled", true);
+        scavengerIngredientReturnChance = clampProbability(config.getDouble("gameplay.scavenger.ingredient-return-chance", 0.5));
+        scavengerItemBreakChanceBase = clampProbability(config.getDouble("gameplay.scavenger.item-break-chance-base", 0.08));
+        scavengerItemBreakChancePerEnchant = clampProbability(config.getDouble("gameplay.scavenger.item-break-chance-per-enchant", 0.02));
+        scavengerItemBreakChancePerLevel = clampProbability(config.getDouble("gameplay.scavenger.item-break-chance-per-level", 0.02));
+        scavengerItemBreakChanceMax = clampProbability(config.getDouble("gameplay.scavenger.item-break-chance-max", 1.0));
+        scavengerEnchantFailChanceBase = clampProbability(config.getDouble("gameplay.scavenger.enchant-fail-chance-base", 0.10));
+        scavengerEnchantFailChancePerLevel = clampProbability(config.getDouble("gameplay.scavenger.enchant-fail-chance-per-level", 0.10));
+        scavengerEnchantFailChanceMax = clampProbability(config.getDouble("gameplay.scavenger.enchant-fail-chance-max", 0.75));
+        scavengerEnchantDowngradeChance = clampProbability(config.getDouble("gameplay.scavenger.enchant-downgrade-chance", 0.5));
+        scavengerExpCost = Math.max(0, config.getInt("gameplay.scavenger.exp-cost", 0));
+        scavengerBlacklist = config.getStringList("gameplay.scavenger.blacklist").stream()
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .map(String::toUpperCase)
+                .collect(Collectors.toList());
+    }
+
+    private Material parseMaterial(String path, Material def) {
+        String name = config.getString(path, def.name());
+        if (name == null || name.isBlank() || name.equalsIgnoreCase("AIR")) {
+            return Material.AIR;
+        }
+        Material material = Material.matchMaterial(name);
+        return material == null ? def : material;
     }
 
     public void reloadConfig() {
@@ -495,6 +683,311 @@ public class ConfigManager {
      */
     public int getLoveDurationSeconds() {
         return loveDurationSeconds;
+    }
+
+
+    // ===== 电梯玩法 Getters =====
+    public boolean isElevatorEnabled() {
+        return elevatorEnabled;
+    }
+
+    public boolean isElevatorIndicator(String line) {
+        if (line == null) {
+            return false;
+        }
+        String stripped = ChatColor.stripColor(line).trim().toLowerCase();
+        for (String indicator : elevatorIndicators) {
+            if (ChatColor.stripColor(indicator).trim().toLowerCase().equals(stripped)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public long getElevatorCooldownMs() {
+        return elevatorCooldownMs;
+    }
+
+    public int getElevatorMaxSearchDistance() {
+        return elevatorMaxSearchDistance;
+    }
+
+    public boolean isElevatorPlaySound() {
+        return elevatorPlaySound;
+    }
+
+    public boolean isElevatorShowParticles() {
+        return elevatorShowParticles;
+    }
+
+    // ===== 护甲药水效果 Getters =====
+    public boolean isArmorEffectsEnabled() {
+        return armorEffectsEnabled;
+    }
+
+    public int getArmorEffectDurationTicks() {
+        return armorEffectDurationTicks;
+    }
+
+    public int getArmorEffectRefreshIntervalTicks() {
+        return armorEffectRefreshIntervalTicks;
+    }
+
+    public int getArmorEffectRefreshThresholdTicks() {
+        return armorEffectRefreshThresholdTicks;
+    }
+
+    public boolean isArmorEffectShowParticles() {
+        return armorEffectShowParticles;
+    }
+
+    public boolean isArmorEffectBlacklisted(PotionEffectType type) {
+        return isBlacklisted(armorEffectBlacklist, type);
+    }
+
+    // ===== 鞘翅玩法 Getters =====
+    public boolean isElytraEnabled() {
+        return elytraEnabled;
+    }
+
+    public boolean isElytraLaunchEnabled() {
+        return elytraLaunchEnabled;
+    }
+
+    public Material getElytraLaunchItem() {
+        return elytraLaunchItem;
+    }
+
+    public int getElytraLaunchChargeMs() {
+        return elytraLaunchChargeMs;
+    }
+
+    public double getElytraLaunchPower() {
+        return elytraLaunchPower;
+    }
+
+    public boolean isElytraBoostEnabled() {
+        return elytraBoostEnabled;
+    }
+
+    public Material getElytraBoostItem() {
+        return elytraBoostItem;
+    }
+
+    public int getElytraBoostExpCost() {
+        return elytraBoostExpCost;
+    }
+
+    public double getElytraBoostMultiplier() {
+        return elytraBoostMultiplier;
+    }
+
+    public double getElytraSuperBoostMultiplier() {
+        return elytraSuperBoostMultiplier;
+    }
+
+    public double getElytraMaxSpeed() {
+        return elytraMaxSpeed;
+    }
+
+    public boolean isElytraConsumeItem() {
+        return elytraConsumeItem;
+    }
+
+    public boolean isElytraShowSpeedActionbar() {
+        return elytraShowSpeedActionbar;
+    }
+
+    public int getElytraSpeedActionbarIntervalTicks() {
+        return elytraSpeedActionbarIntervalTicks;
+    }
+
+    // ===== 睡觉加速 Getters =====
+    public boolean isSleepSpeedupEnabled() {
+        return sleepSpeedupEnabled;
+    }
+
+    public boolean isSleepSpeedupWorld(String worldName) {
+        if (sleepSpeedupWorlds.isEmpty()) {
+            return true;
+        }
+        return sleepSpeedupWorlds.contains(worldName.toLowerCase());
+    }
+
+    public boolean isSleepSpeedupOnlyDuringNight() {
+        return sleepSpeedupOnlyDuringNight;
+    }
+
+    public int getSleepSpeedupNightStartsAt() {
+        return sleepSpeedupNightStartsAt;
+    }
+
+    public int getSleepSpeedupRequiredSleepers(int totalPlayers) {
+        if (totalPlayers <= 0) {
+            return 1;
+        }
+        String raw = sleepSpeedupMinSleepers == null ? "1" : sleepSpeedupMinSleepers.trim();
+        try {
+            if (raw.endsWith("%")) {
+                double percent = Double.parseDouble(raw.substring(0, raw.length() - 1));
+                return Math.max(1, (int) Math.ceil(totalPlayers * percent / 100.0));
+            }
+            return Math.max(1, Integer.parseInt(raw));
+        } catch (NumberFormatException e) {
+            return 1;
+        }
+    }
+
+    public int getSleepSpeedupBaseSpeed() {
+        return sleepSpeedupBaseSpeed;
+    }
+
+    public int getSleepSpeedupMinSpeed() {
+        return sleepSpeedupMinSpeed;
+    }
+
+    public boolean isSleepSpeedupInform() {
+        return sleepSpeedupInform;
+    }
+
+    public int getSleepSpeedupInformDelaySeconds() {
+        return sleepSpeedupInformDelaySeconds;
+    }
+
+    // ===== 图腾增强 Getters =====
+    public boolean isTotemEnhanceEnabled() {
+        return totemEnhanceEnabled;
+    }
+
+    public boolean isTotemRemoveFromInventory() {
+        return totemRemoveFromInventory;
+    }
+
+    public boolean isTotemRequirePermission() {
+        return totemRequirePermission;
+    }
+
+    public int getTotemCooldownSeconds() {
+        return totemCooldownSeconds;
+    }
+
+    public boolean isTotemWarmupEnabled() {
+        return totemWarmupEnabled;
+    }
+
+    public int getTotemWarmupSeconds() {
+        return totemWarmupSeconds;
+    }
+
+    public boolean isTotemProtectFromVoid() {
+        return totemProtectFromVoid;
+    }
+
+    public boolean isTotemEnhanceWorldDisabled(String worldName) {
+        return totemDisabledWorlds.contains(worldName.toLowerCase());
+    }
+
+    public int getTotemEffectRegenerationSeconds() {
+        return totemEffectRegenerationSeconds;
+    }
+
+    public int getTotemEffectAbsorptionSeconds() {
+        return totemEffectAbsorptionSeconds;
+    }
+
+    public int getTotemEffectFireResistanceSeconds() {
+        return totemEffectFireResistanceSeconds;
+    }
+
+    // ===== 坐下玩法 Getters =====
+    public boolean isSitEnabled() {
+        return sitEnabled;
+    }
+
+    public boolean isSitAllowStairs() {
+        return sitAllowStairs;
+    }
+
+    public boolean isSitAllowSlabs() {
+        return sitAllowSlabs;
+    }
+
+    public boolean isSitAllowCarpets() {
+        return sitAllowCarpets;
+    }
+
+    public boolean isSitAllowBeds() {
+        return sitAllowBeds;
+    }
+
+    public boolean isSitRequireEmptyHand() {
+        return sitRequireEmptyHand;
+    }
+
+    public double getSitMaxRange() {
+        return sitMaxRange;
+    }
+
+    public boolean isSitRemoveOnDamage() {
+        return sitRemoveOnDamage;
+    }
+
+    // ===== 拆解玩法 Getters =====
+    public boolean isScavengerEnabled() {
+        return scavengerEnabled;
+    }
+
+    public double getScavengerIngredientReturnChance() {
+        return scavengerIngredientReturnChance;
+    }
+
+    public double getScavengerItemBreakChanceBase() {
+        return scavengerItemBreakChanceBase;
+    }
+
+    public double getScavengerItemBreakChancePerEnchant() {
+        return scavengerItemBreakChancePerEnchant;
+    }
+
+    public double getScavengerItemBreakChancePerLevel() {
+        return scavengerItemBreakChancePerLevel;
+    }
+
+    public double getScavengerItemBreakChanceMax() {
+        return scavengerItemBreakChanceMax;
+    }
+
+    public double getScavengerEnchantFailChanceBase() {
+        return scavengerEnchantFailChanceBase;
+    }
+
+    public double getScavengerEnchantFailChancePerLevel() {
+        return scavengerEnchantFailChancePerLevel;
+    }
+
+    public double getScavengerEnchantFailChanceMax() {
+        return scavengerEnchantFailChanceMax;
+    }
+
+    public double getScavengerEnchantDowngradeChance() {
+        return scavengerEnchantDowngradeChance;
+    }
+
+    public int getScavengerExpCost() {
+        return scavengerExpCost;
+    }
+
+    public boolean isScavengerBlacklisted(Material material) {
+        return material != null && scavengerBlacklist.contains(material.name());
+    }
+
+    private boolean isBlacklisted(List<String> blacklist, PotionEffectType type) {
+        if (type == null) {
+            return false;
+        }
+        String key = type.getKey().getKey().toLowerCase();
+        String fullKey = type.getKey().toString().toLowerCase();
+        return blacklist.contains(key) || blacklist.contains(fullKey);
     }
 
     /**

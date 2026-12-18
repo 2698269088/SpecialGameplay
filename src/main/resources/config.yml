@@ -21,7 +21,7 @@ gameplay:
     # 冷却中是否静默（false 时会提示剩余冷却）
     silent-cooldown: true
     # 是否取消原版右键使用事件
-    cancel-event: false
+    cancel-event: true
 
   # 骑乘玩法
   ride:
@@ -149,3 +149,134 @@ gameplay:
     enabled: true
     # 获取方式：/head（获取自己的头颅）或 /specialgameplay head [玩家名]（管理员获取他人头颅）
     # 当设为 false 时，/head 与 /specialgameplay head 命令均不可用。
+
+  # 电梯告示牌玩法（告示牌第一行写入下面任一关键词，右键上下传送）
+  elevator:
+    enabled: true
+    indicators:
+      - "[Elevator]"
+      - "[电梯]"
+    # 两次使用之间的冷却（毫秒）
+    cooldown-ms: 500
+    # 单次搜索的最大垂直距离（格）
+    max-search-distance: 256
+    play-sound: true
+    show-particles: true
+
+  # 护甲药水效果玩法
+  # 命令：/specialgameplay armorEffect <效果> [等级]（权限 armoreffect.bind）
+  # 清除/查看：/specialgameplay armorEffect clear | list
+  armor_effects:
+    enabled: true
+    effect-duration-ticks: 200
+    refresh-interval-ticks: 100
+    refresh-threshold-ticks: 160
+    show-particles: true
+    blacklist:
+      - bad_omen
+      - trial_omen
+      - raid_omen
+      - regeneration
+      - health_boost
+      - instant_health
+      - resistance
+
+  # 鞘翅弹射与推进玩法
+  elytra:
+    enabled: true
+    # 弹射：蹲下并右键蓄力，松开蹲下时若蓄力完成则向上弹射
+    launch-enabled: true
+    # 需要手持的弹射物品，AIR 表示不限制
+    launch-item: AIR
+    launch-charge-ms: 1000
+    launch-power: 1.5
+    # 推进：滑翔时右键触发，潜行时触发超级推进
+    boost-enabled: true
+    # 需要手持的推进物品，AIR 表示不限制
+    boost-item: FEATHER
+    # 每次推进消耗的经验等级（0 为不消耗）
+    boost-exp-cost: 1
+    boost-multiplier: 1.6
+    super-boost-multiplier: 2.2
+    # 最大速度（格/tick）
+    max-speed: 2.5
+    # 是否额外消耗手持的推进物品
+    consume-item: false
+    show-speed-actionbar: true
+    speed-actionbar-interval-ticks: 10
+
+  # 睡觉加速夜晚玩法
+  sleep_speedup:
+    enabled: true
+    # 空列表 = 所有主世界
+    worlds: []
+    only-during-night: true
+    # 夜晚开始时间（ticks，12542 约为 18:32）
+    night-starts-at: 12542
+    # 最少需要睡觉的人数，支持整数或百分比，如 1 或 50%
+    min-sleepers: "50%"
+    # 时间流逝速度 = base-speed * 睡觉人数 / 世界在线人数
+    base-speed: 100
+    min-speed: 5
+    inform: true
+    inform-delay-seconds: 30
+
+  # 图腾增强玩法（原版不死图腾）
+  totem_enhance:
+    enabled: true
+    # 拿在手上或放在背包中都能触发
+    remove-from-inventory: true
+    # 是否要求 specialgameplay.totem.inventory 权限从背包触发
+    require-permission: false
+    # 图腾使用冷却（秒），0 为不启用
+    cooldown-seconds: 30
+    # 右键主手原版图腾预激活，预激活期间死亡自动复活
+    warmup-enabled: true
+    warmup-seconds: 10
+    # 掉入虚空时传送回重生点
+    protect-from-void: true
+    disabled-worlds: []
+    effects:
+      # 复活后效果持续时间（秒），0 为禁用
+      regeneration-seconds: 45
+      absorption-seconds: 10
+      fire-resistance-seconds: 40
+
+  # 拆解/提取附魔玩法
+  # 命令：/specialgameplay scavenge（权限 specialgameplay.scavenger.use）
+  scavenger:
+    enabled: true
+    # 装备被拆坏时返还合成材料的几率
+    ingredient-return-chance: 0.5
+    # 装备损坏（不返还装备）几率
+    item-break-chance-base: 0.08
+    item-break-chance-per-enchant: 0.02
+    item-break-chance-per-level: 0.02
+    item-break-chance-max: 1.0
+    # 附魔提取失败率
+    enchant-fail-chance-base: 0.10
+    enchant-fail-chance-per-level: 0.10
+    enchant-fail-chance-max: 0.75
+    # 提取成功时附魔降一级的几率
+    enchant-downgrade-chance: 0.5
+    # 每次拆解消耗经验等级
+    exp-cost: 0
+    blacklist:
+      - BEDROCK
+      - BARRIER
+      - COMMAND_BLOCK
+
+  # 坐下玩法（右键台阶/半砖坐下）
+  sit:
+    enabled: true
+    allow-stairs: true
+    allow-slabs: true
+    allow-carpets: false
+    # 潜行时右键床可以坐到床上（区分床头与床尾）
+    allow-beds: true
+    # 是否要求主手为空才能点击坐下
+    require-empty-hand: true
+    # 最大交互距离（格）
+    max-range: 4.0
+    # 受伤时是否自动起身
+    remove-on-damage: true
